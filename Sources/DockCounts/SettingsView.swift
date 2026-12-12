@@ -322,29 +322,34 @@ struct SettingsView: View {
         }
     }
 
+    private func appearanceRow(_ title: String, symbol: String, mode: Binding<AppAppearanceMode>, id: String) -> some View {
+        SettingsRow {
+            Label(title, systemImage: symbol)
+            Spacer()
+            Picker(title, selection: mode) {
+                ForEach(AppAppearanceMode.allCases) { option in
+                    Text(option.title(in: controller.preferences.language)).tag(option)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 246)
+            .accessibilityIdentifier(id)
+        }
+    }
+
     private var appearanceTab: some View {
         let lang = controller.preferences.language
         return VStack(alignment: .leading, spacing: 12) {
-            SettingsCard(title: L10n.t("整体外观", "App Appearance", lang)) {
-                SettingsRow {
-                    Text(L10n.t("外观模式", "Appearance Mode", lang))
-                    Spacer()
-                    Picker(L10n.t("外观模式", "Appearance Mode", lang), selection: $controller.preferences.appearanceMode) {
-                        ForEach(AppAppearanceMode.allCases) { mode in
-                            Text(mode.title(in: lang)).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 222)
-                    .accessibilityIdentifier("app-appearance-mode")
-                }
+            SettingsCard(title: L10n.t("外观模式", "Appearance Mode", lang)) {
+                appearanceRow(L10n.t("应用程序", "App", lang), symbol: "macwindow",
+                              mode: $controller.preferences.appAppearanceMode, id: "app-appearance-mode")
                 SettingsDivider()
-                Text(L10n.t("统一作用于程序坞角标、窗口选择菜单与设置窗口。", "Applies to Dock badges, window picker, and Settings.", lang))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                appearanceRow(L10n.t("窗口菜单", "Windows Menu", lang), symbol: "menubar.rectangle",
+                              mode: $controller.preferences.windowMenuAppearanceMode, id: "window-menu-appearance-mode")
+                SettingsDivider()
+                appearanceRow(L10n.t("Dock 角标", "Dock Badges", lang), symbol: "app.badge",
+                              mode: $controller.preferences.badgeAppearanceMode, id: "badge-appearance-mode")
             }
 
             SettingsCard(title: L10n.t("Dock 角标", "Dock Badges", lang)) {

@@ -275,7 +275,10 @@ struct AppPreferences: Codable, Equatable {
     var cmdTabRestoreMinimized = true
     var cmdTabMultiMinimizedBehavior: CmdTabMultiMinimizedBehavior = .showPicker
     var cmdTabReopenEmptyApp = true
-    var appearanceMode: AppAppearanceMode = .system
+    // Keep the original app key so 0.6.x can still read preferences on rollback.
+    var appAppearanceMode: AppAppearanceMode = .system
+    var windowMenuAppearanceMode: AppAppearanceMode = .system
+    var badgeAppearanceMode: AppAppearanceMode = .system
     var language: AppLanguage = .system
     var appearance = BadgeAppearance()
 
@@ -284,7 +287,9 @@ struct AppPreferences: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case enabled, diagnosticsEnabled, badgesEnabled, badgeVisibility, badgeWindowScope, windowSelectionEnabled, triggerMode, minimizeActiveSingleWindow
         case secondClickRunsNativeAction
-        case cmdTabRestoreMinimized, cmdTabMultiMinimizedBehavior, cmdTabReopenEmptyApp, appearanceMode, language, appearance
+        case cmdTabRestoreMinimized, cmdTabMultiMinimizedBehavior, cmdTabReopenEmptyApp, language, appearance
+        case appAppearanceMode = "appearanceMode"
+        case windowMenuAppearanceMode, badgeAppearanceMode
         case selectSingleWindow
     }
 
@@ -307,7 +312,9 @@ struct AppPreferences: Codable, Equatable {
         cmdTabRestoreMinimized = try c.decodeIfPresent(Bool.self, forKey: .cmdTabRestoreMinimized) ?? cmdTabRestoreMinimized
         cmdTabMultiMinimizedBehavior = try c.decodeIfPresent(CmdTabMultiMinimizedBehavior.self, forKey: .cmdTabMultiMinimizedBehavior) ?? cmdTabMultiMinimizedBehavior
         cmdTabReopenEmptyApp = try c.decodeIfPresent(Bool.self, forKey: .cmdTabReopenEmptyApp) ?? cmdTabReopenEmptyApp
-        appearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .appearanceMode) ?? appearanceMode
+        appAppearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .appAppearanceMode) ?? .system
+        windowMenuAppearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .windowMenuAppearanceMode) ?? appAppearanceMode
+        badgeAppearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .badgeAppearanceMode) ?? appAppearanceMode
         language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? language
         appearance = (try? c.decodeIfPresent(BadgeAppearance.self, forKey: .appearance)) ?? appearance
     }
@@ -326,7 +333,9 @@ struct AppPreferences: Codable, Equatable {
         try c.encode(cmdTabRestoreMinimized, forKey: .cmdTabRestoreMinimized)
         try c.encode(cmdTabMultiMinimizedBehavior, forKey: .cmdTabMultiMinimizedBehavior)
         try c.encode(cmdTabReopenEmptyApp, forKey: .cmdTabReopenEmptyApp)
-        try c.encode(appearanceMode, forKey: .appearanceMode)
+        try c.encode(appAppearanceMode, forKey: .appAppearanceMode)
+        try c.encode(windowMenuAppearanceMode, forKey: .windowMenuAppearanceMode)
+        try c.encode(badgeAppearanceMode, forKey: .badgeAppearanceMode)
         try c.encode(language, forKey: .language)
         try c.encode(appearance.normalized(), forKey: .appearance)
     }

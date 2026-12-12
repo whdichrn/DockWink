@@ -23,7 +23,7 @@ final class PreferencesTests: XCTestCase {
         XCTAssertTrue(preferences.cmdTabRestoreMinimized)
         XCTAssertEqual(preferences.cmdTabMultiMinimizedBehavior, .showPicker)
         XCTAssertTrue(preferences.cmdTabReopenEmptyApp)
-        XCTAssertEqual(preferences.appearanceMode, .system)
+        XCTAssertEqual(preferences.appAppearanceMode, .system)
         XCTAssertEqual(preferences.language, .system)
         XCTAssertEqual(preferences.appearance.preset, .glass)
         XCTAssertEqual(preferences.appearance.size, .compact)
@@ -111,7 +111,7 @@ final class PreferencesTests: XCTestCase {
             XCTAssertEqual(migrated.badgeWindowScope, .allWindows)
             XCTAssertEqual(migrated.triggerMode, .anyWindow)
             XCTAssertTrue(migrated.secondClickRunsNativeAction)
-            XCTAssertEqual(migrated.appearanceMode, .system)
+            XCTAssertEqual(migrated.appAppearanceMode, .system)
             XCTAssertEqual(migrated.language, .system)
             XCTAssertEqual(migrated.appearance.preset, .solid)
             XCTAssertEqual(migrated.appearance.opacity, 0.4)
@@ -144,7 +144,9 @@ final class PreferencesTests: XCTestCase {
             preferences.cmdTabRestoreMinimized = false
             preferences.cmdTabMultiMinimizedBehavior = .restoreRecent
             preferences.cmdTabReopenEmptyApp = false
-            preferences.appearanceMode = .dark
+            preferences.appAppearanceMode = .dark
+            preferences.windowMenuAppearanceMode = .light
+            preferences.badgeAppearanceMode = .system
             preferences.language = .en
             preferences.appearance.preset = .accent
             preferences.appearance.size = .standard
@@ -153,6 +155,23 @@ final class PreferencesTests: XCTestCase {
 
             XCTAssertEqual(PreferencesStore(defaults: defaults).load(), preferences)
             XCTAssertFalse(defaults.bool(forKey: "enabled"))
+        }
+    }
+
+    func testLegacyAppearanceMigratesToThreeIndependentModes() throws {
+        for mode in AppAppearanceMode.allCases {
+            let data = try JSONEncoder().encode(["appearanceMode": mode])
+            var prefs = try JSONDecoder().decode(AppPreferences.self, from: data)
+            XCTAssertEqual(prefs.appAppearanceMode, mode)
+            XCTAssertEqual(prefs.windowMenuAppearanceMode, mode)
+            XCTAssertEqual(prefs.badgeAppearanceMode, mode)
+            prefs.appAppearanceMode = .dark
+            prefs.windowMenuAppearanceMode = .system
+            let saved = try JSONEncoder().encode(prefs)
+            let reloaded = try JSONDecoder().decode(AppPreferences.self, from: saved)
+            XCTAssertEqual(reloaded.windowMenuAppearanceMode, .system)
+            XCTAssertEqual(reloaded.badgeAppearanceMode, mode)
+            XCTAssertEqual(reloaded.appAppearanceMode, .dark)
         }
     }
 

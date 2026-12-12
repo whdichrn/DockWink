@@ -60,6 +60,10 @@ struct StatusMenuView: View {
     @ObservedObject var controller: AppController
 
     var body: some View {
+        menuItems.preferredColorScheme(controller.preferences.appAppearanceMode.preferredColorScheme)
+    }
+
+    @ViewBuilder private var menuItems: some View {
         let lang = controller.preferences.language
         if !controller.trusted && controller.preferences.needsAnyService {
             Button(L10n.t("授权辅助功能…", "Grant Accessibility…", lang), action: controller.requestPermission)

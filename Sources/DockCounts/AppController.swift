@@ -40,7 +40,8 @@ final class AppController: NSObject, ObservableObject {
                preferences.secondClickRunsNativeAction {
                 clicks.dismissOnlyRect = nil
             }
-            if oldValue.appearanceMode != preferences.appearanceMode {
+            if oldValue.appAppearanceMode != preferences.appAppearanceMode
+                || oldValue.windowMenuAppearanceMode != preferences.windowMenuAppearanceMode {
                 applyAppearanceMode()
             }
             renderCurrentState()
@@ -173,7 +174,7 @@ final class AppController: NSObject, ObservableObject {
             window.standardWindowButton(.miniaturizeButton)?.isHidden = true
             window.standardWindowButton(.zoomButton)?.isHidden = true
             window.isReleasedWhenClosed = false
-            window.appearance = preferences.appearanceMode.nsAppearance
+            window.appearance = preferences.appAppearanceMode.nsAppearance
             window.contentView = hosting
             window.contentMinSize = NSSize(width: 520, height: 220)
             window.contentMaxSize = NSSize(width: 520, height: 720)
@@ -183,7 +184,7 @@ final class AppController: NSObject, ObservableObject {
             window.center()
         } else {
             settingsWindow?.title = L10n.t("DockWink 设置", "DockWink Settings", preferences.language)
-            settingsWindow?.appearance = preferences.appearanceMode.nsAppearance
+            settingsWindow?.appearance = preferences.appAppearanceMode.nsAppearance
             resizeSettingsWindow(animated: false)
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
@@ -459,7 +460,7 @@ final class AppController: NSObject, ObservableObject {
                 runningPIDs: runningPIDs,
                 visibilityMode: preferences.badgeVisibility,
                 appearance: preferences.appearance,
-                appearanceMode: preferences.appearanceMode
+                appearanceMode: preferences.badgeAppearanceMode
             ) { entry in
                 let counts = badgeScopeSnapshot?.counts(for: entry, scope: preferences.badgeWindowScope, dockFrame: lastSnapshot?.frame) ?? entry.counts
                 if let windows = entry.windows, !windows.isEmpty, counts?.total == 0 {
@@ -479,10 +480,10 @@ final class AppController: NSObject, ObservableObject {
     }
 
     private func applyAppearanceMode() {
-        let nsAppearance = preferences.appearanceMode.nsAppearance
-        NSApp?.appearance = nsAppearance
-        settingsWindow?.appearance = nsAppearance
-        picker.appearanceMode = preferences.appearanceMode
+        // Keep NSApp on the system appearance. A nil panel appearance inherits
+        // from NSApp, so forcing a global mode would also recolor System panels.
+        settingsWindow?.appearance = preferences.appAppearanceMode.nsAppearance
+        picker.appearanceMode = preferences.windowMenuAppearanceMode
     }
 
     func showAbout() { showSettings(tab: .about) }
