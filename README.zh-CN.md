@@ -72,6 +72,7 @@ DOCKCOUNTS_TEST_MENU=1 scripts/test-live.sh
 - 在 **外观 → Dock 角标 → 统计范围** 里选择所需范围。**当前桌面**以 Dock 所在显示器的活动桌面为准，共用桌面时覆盖整个活动桌面。**当前显示器**也包含该显示器上的其他桌面。默认的 **所有窗口**覆盖全部显示器和桌面。
 - 角标统计使用辅助功能接口和只读的 WindowServer 元数据。macOS 私有 Spaces 接口不可用时，角标统计各应用通过辅助功能报告的窗口。部分应用提供的窗口信息有限，跨桌面统计可能不完整。
 - `scripts/build-app.sh` 会优先自动使用本机钥匙串中可用的 `Developer ID Application` / `Apple Development` / `DockCounts` 代码签名证书（也可通过 `DOCKCOUNTS_SIGN_IDENTITY` 指定，传 `-` 强制 ad-hoc）；CI 与无证书环境自动回退到 ad-hoc 签名。
+- **本机诊断**可在「通用」中开启。记录应用标识、进程号、计数和操作结果，省略窗口标题、文档路径与内容。日志位于 `~/Library/Logs/DockCounts`，最多保留 7 个 UTC 自然日和 20 MB，可从设置中打开目录或清除日志。
 
 ## License
 

@@ -42,6 +42,20 @@ final class LiveAccessibilityTests: XCTestCase {
         XCTAssertTrue(fixture.isActive)
     }
 
+    func testCloseDisposableWindow() throws {
+        guard let raw = ProcessInfo.processInfo.environment["DOCKCOUNTS_CLOSE_FIXTURE_PID"],
+              let pid = pid_t(raw) else { throw XCTSkip("Requires a disposable live fixture.") }
+        let fixture = try XCTUnwrap(NSRunningApplication(processIdentifier: pid))
+        try XCTSkipUnless(fixture.bundleIdentifier == "io.github.whdichrn.DockCountsFixture")
+        let windows = try XCTUnwrap(AX.windows(pid: pid))
+        let target = try XCTUnwrap(windows.first { $0.title == "DockCounts Test Alpha" })
+        XCTAssertEqual(WindowActivator.confirmClose(window: target, pid: pid), .unconfirmed)
+        XCTAssertTrue(WindowActivator.requestClose(window: target))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        XCTAssertEqual(WindowActivator.confirmClose(window: target, pid: pid), .closed)
+        XCTAssertEqual(AX.windows(pid: pid)?.count, windows.count - 1)
+    }
+
     func testInstalledEndToEndWindowState() throws {
         guard let raw = ProcessInfo.processInfo.environment["DOCKCOUNTS_E2E_EXPECT_MINIMIZED"], let expected = Int(raw) else { throw XCTSkip("Requires native input acceptance against the installed app.") }
         let fixture = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.whdichrn.DockCountsFixture").first)
@@ -69,7 +83,12 @@ final class LiveAccessibilityTests: XCTestCase {
         let badgeFrame = try XCTUnwrap(AX.frame(badge))
         XCTAssertNotNil(AX.clickedEntry(at: CGPoint(x: badgeFrame.midX, y: badgeFrame.midY), entries: [entry]), "The rendered badge must pass clicks through to the application icon")
         let rendered = labels(badge)
-        XCTAssertTrue(rendered.contains("共 3 个窗口，已最小化 \(expected) 个") || (rendered.contains("3") && rendered.contains("\(expected)")), "Actual badge text: \(rendered)")
+        XCTAssertTrue(
+            rendered.contains("共 3 个窗口，已最小化 \(expected) 个")
+                || rendered.contains("3 windows, \(expected) minimized")
+                || (rendered.contains("3") && rendered.contains("\(expected)")),
+            "Actual badge text: \(rendered)"
+        )
         print("INSTALLED BADGE:", rendered, "frame:", badgeFrame, "tile:", entry.frame)
     }
 

@@ -4,7 +4,33 @@ import SwiftUI
 final class WindowPickerState: ObservableObject {
     @Published var windows: [WindowRecord]
     @Published var selectedIndex: Int?
+    @Published private(set) var closing = Set<AXUIElement>()
+    @Published private(set) var closeFailures: [AXUIElement: WindowActivator.CloseResult] = [:]
     private var pointerSelection = false
+
+    func beginClose(_ window: WindowRecord) -> Bool {
+        closeFailures[window.element] = nil
+        return closing.insert(window.element).inserted
+    }
+
+    func finishClose(_ window: WindowRecord, result: WindowActivator.CloseResult) {
+        closing.remove(window.element)
+        if result == .closed {
+            if let index = windows.firstIndex(where: { CFEqual($0.element, window.element) }) {
+                removeWindow(at: index)
+            }
+        } else {
+            closeFailures[window.element] = result
+        }
+    }
+
+    func closeHelp(_ window: WindowRecord) -> String {
+        switch closeFailures[window.element] {
+        case .unsupported: return L10n.t("应用未提供可用的关闭操作", "The app did not provide a working close action")
+        case .unconfirmed: return L10n.t("未确认关闭，请检查应用是否在等待确认", "Close not confirmed. Check the app for a prompt.")
+        default: return L10n.t("关闭窗口", "Close Window")
+        }
+    }
 
     static func ordered(_ windows: [WindowRecord]) -> [WindowRecord] {
         let active = windows.filter { !$0.minimized }
@@ -343,14 +369,16 @@ struct WindowPickerView: View {
                     Button {
                         closeWindow(index, window)
                     } label: {
-                        Image(systemName: "xmark.circle")
+                        Image(systemName: state.closeFailures[window.element] == nil ? "xmark.circle" : "exclamationmark.circle")
                             .font(.system(size: 12))
                             .foregroundStyle(selected ? Color(nsColor: .selectedMenuItemTextColor) : .secondary)
                             .frame(width: 20, height: 20)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(L10n.t("关闭窗口", "Close Window"))
+                    .disabled(state.closing.contains(window.element))
+                    .help(state.closeHelp(window))
+                    .accessibilityLabel(state.closeHelp(window))
                     .accessibilityIdentifier("window-close-\(index)")
                 }
             } else if index < 9 {
@@ -407,7 +435,7 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
     var onChoose: ((WindowRecord) -> Void)?
     var onActivateAll: (([WindowRecord]) -> Void)?
     var onToggleMinimize: ((WindowRecord) -> Void)?
-    var onCloseWindow: ((WindowRecord) -> Void)?
+    var onCloseWindow: ((WindowRecord, @escaping (WindowActivator.CloseResult) -> Void) -> Void)?
     var onDismiss: (() -> Void)?
 
     var appearanceMode: AppAppearanceMode = .system {
@@ -496,11 +524,12 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
                     state?.toggleMinimizedLocally(at: index)
                 }
             },
-            closeWindow: { [weak self, weak state] index, window in
-                self?.onCloseWindow?(window)
-                state?.removeWindow(at: index)
-                if state?.windows.isEmpty == true {
-                    self?.dismiss()
+            closeWindow: { [weak self, weak state] _, window in
+                guard let callback = self?.onCloseWindow, state?.beginClose(window) == true else { return }
+                callback(window) { [weak self, weak state] result in
+                    guard let state, self?.state === state else { return }
+                    state.finishClose(window, result: result)
+                    if state.windows.isEmpty { self?.dismiss() }
                 }
             }
         ).frame(width: frame.width, height: frame.height)

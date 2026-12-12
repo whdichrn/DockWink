@@ -4,6 +4,7 @@ import AppKit
 struct SettingsView: View {
     @ObservedObject var controller: AppController
     @State private var confirmReset = false
+    @State private var confirmClear = false
 
     var body: some View {
         let lang = controller.preferences.language
@@ -178,6 +179,37 @@ struct SettingsView: View {
                         }
                     }
                 }
+            }
+            SettingsCard(title: L10n.t("诊断", "Diagnostics", lang)) {
+                SettingsRow {
+                    Toggle(L10n.t("记录本机日志", "Local logs", lang), isOn: $controller.preferences.diagnosticsEnabled)
+                        .toggleStyle(.switch)
+                        .accessibilityIdentifier("diagnostic-logging")
+                    Spacer()
+                    Button(L10n.t("打开文件夹", "Open Folder", lang)) { manageLogs(clear: false) }
+                    Button(L10n.t("清除…", "Clear…", lang)) { confirmClear = true }
+                        .confirmationDialog(L10n.t("清除所有诊断日志？", "Clear all diagnostic logs?", lang),
+                                            isPresented: $confirmClear, titleVisibility: .visible) {
+                            Button(L10n.t("清除", "Clear", lang), role: .destructive) { manageLogs(clear: true) }
+                        }
+                }
+                Text(L10n.t("记录应用标识、窗口数量和操作结果。最多保留 7 天和 20 MB。",
+                            "Logs app IDs, counts and action results. Keeps up to 7 days and 20 MB.", lang))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+            }
+        }
+    }
+
+    private func manageLogs(clear: Bool) {
+        DiagnosticLog.shared.manage(clear: clear) { result in
+            switch result {
+            case .success(let folder):
+                if !clear { NSWorkspace.shared.open(folder) }
+            case .failure(let error):
+                NSApp.presentError(error)
             }
         }
     }
@@ -450,7 +482,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("app-version")
             }
 
-            Text(L10n.t("在 Dock 上看清窗口数量，点按精准选择与恢复窗口。", "See Dock window counts clearly and switch windows cleanly.", lang))
+            Text("Your Dock, with better window control.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

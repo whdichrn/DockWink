@@ -187,4 +187,36 @@ final class ModelsTests: XCTestCase {
         let result = AX.WindowTabGrouper.collapse([host, independent, gamma, samePrefix, beta])
         XCTAssertEqual(result.map(\.title), [host.record.title, independent.record.title, samePrefix.record.title])
     }
+
+    func testTabGroupUsesSpaceMembershipWhenBackingWindowHasAnOldFrame() {
+        let frame = CGRect(x: 200, y: 30, width: 920, height: 800)
+        let oldFrame = CGRect(x: 55, y: 35, width: 1210, height: 790)
+        func candidate(_ id: Int, title: String, frame: CGRect, titles: [String] = [], hasSpace: Bool?) -> AX.WindowTabGrouper.Candidate {
+            let record = WindowRecord(element: AXUIElementCreateApplication(pid_t(200 + id)), title: title, minimized: true)
+            return .init(record: record, frame: frame, tabTitles: titles, hasSpace: hasSpace)
+        }
+
+        let host = candidate(1, title: "Alpha", frame: frame, titles: ["Alpha", "Beta"], hasSpace: true)
+        let independent = candidate(2, title: "Beta", frame: frame, hasSpace: true)
+        let backing = candidate(3, title: "Beta", frame: oldFrame, hasSpace: false)
+        XCTAssertEqual(AX.WindowTabGrouper.collapse([host, independent, backing]), [host.record, independent.record])
+
+        let unknown = candidate(4, title: "Beta", frame: oldFrame, hasSpace: nil)
+        XCTAssertEqual(AX.WindowTabGrouper.collapse([host, unknown]), [host.record, unknown.record])
+    }
+
+    func testIdenticalTabGroupsKeepBothHostsWhenSpaceMembershipIsUnavailable() {
+        let frame = CGRect(x: 120, y: 80, width: 900, height: 640)
+        let titles = ["Alpha", "Beta"]
+        func candidate(_ id: Int, title: String, tabs: [String] = []) -> AX.WindowTabGrouper.Candidate {
+            let record = WindowRecord(element: AXUIElementCreateApplication(pid_t(200 + id)), title: title, minimized: true)
+            return .init(record: record, frame: frame, tabTitles: tabs)
+        }
+
+        let alphaHost = candidate(1, title: "Alpha", tabs: titles)
+        let betaHost = candidate(2, title: "Beta", tabs: titles)
+        let betaTab = candidate(3, title: "Beta")
+        let alphaTab = candidate(4, title: "Alpha")
+        XCTAssertEqual(AX.WindowTabGrouper.collapse([alphaHost, betaHost, betaTab, alphaTab]), [alphaHost.record, betaHost.record])
+    }
 }

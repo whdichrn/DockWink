@@ -72,6 +72,7 @@ DOCKCOUNTS_TEST_MENU=1 scripts/test-live.sh
 - Configure badge counts under **Appearance → Dock Badges → Count Scope**. **Current Desktop** follows the active Space on the display containing the Dock (the entire active desktop when displays share Spaces). **Current Display** includes that display's inactive Spaces. **All Windows** is the default and covers all displays and Spaces.
 - Badge counts use Accessibility and read-only WindowServer metadata. When the private macOS Space APIs are unavailable, badges use the windows each app reports over Accessibility. Some apps expose only partial window data, so counts across Spaces may be incomplete.
 - `scripts/build-app.sh` prefers an installed `Developer ID Application`, `Apple Development`, or `DockCounts` certificate in your Keychain (override via `DOCKCOUNTS_SIGN_IDENTITY`, pass `-` to force ad-hoc) and automatically falls back to ad-hoc signing in CI.
+- **Local diagnostics** are opt-in in General. Logs include bundle identifiers, process IDs, counts, and action outcomes. They omit window titles, document paths, and contents. The app keeps up to seven UTC calendar days and 20 MB in `~/Library/Logs/DockCounts`. You can open the folder or clear the logs in Settings.
 
 ## License
 

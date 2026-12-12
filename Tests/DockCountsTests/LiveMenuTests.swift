@@ -21,7 +21,10 @@ final class LiveMenuTests: XCTestCase {
         }
         let labels = rowButtons.compactMap { AX.string($0, kAXDescriptionAttribute) ?? AX.string($0, kAXTitleAttribute) }
         XCTAssertEqual(rowButtons.count, 3)
-        XCTAssertEqual(Set(labels), Set(["DockCounts Test Gamma", "DockCounts Test Alpha", "DockCounts Test Beta — 已最小化"]))
+        let expected = Set(["DockCounts Test Gamma", "DockCounts Test Alpha"])
+        XCTAssertTrue(["已最小化", "Minimized"].contains { suffix in
+            Set(labels) == expected.union(["DockCounts Test Beta — " + suffix])
+        })
         print("LIVE WINDOW PICKER:", labels, "frame:", String(describing: AX.frame(picker)))
     }
 }

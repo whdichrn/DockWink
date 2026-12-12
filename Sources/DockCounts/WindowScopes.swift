@@ -94,6 +94,7 @@ final class WindowSpaceReader {
     private typealias CopySpaceWindows = @convention(c) (
         Int32, UInt32, CFArray, UInt32, UnsafeMutablePointer<UInt64>, UnsafeMutablePointer<UInt64>
     ) -> Unmanaged<CFArray>?
+    private typealias CopyWindowSpaces = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
     private typealias GetAXWindowID = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> Int32
     private typealias Query = @convention(c) (Int32, CFArray, Int32) -> Unmanaged<CFTypeRef>?
     private typealias CopyIterator = @convention(c) (CFTypeRef) -> Unmanaged<CFTypeRef>?
@@ -104,6 +105,7 @@ final class WindowSpaceReader {
     private let connection: Connection
     private let copyDisplaySpaces: CopyDisplaySpaces
     private let copySpaceWindows: CopySpaceWindows
+    private let copyWindowSpaces: CopyWindowSpaces?
     private let getAXWindowID: GetAXWindowID
     private let query: Query
     private let copyIterator: CopyIterator
@@ -137,6 +139,7 @@ final class WindowSpaceReader {
         self.connection = connection
         self.copyDisplaySpaces = copyDisplaySpaces
         self.copySpaceWindows = copySpaceWindows
+        self.copyWindowSpaces = symbol("SLSCopySpacesForWindows", CopyWindowSpaces.self, from: skyLight)
         self.getAXWindowID = getAXWindowID
         self.query = query
         self.copyIterator = copyIterator
@@ -145,6 +148,19 @@ final class WindowSpaceReader {
         self.readParentID = readParentID
         self.readTags = readTags
         self.readAttributes = readAttributes
+    }
+
+    private func windowID(_ element: AXUIElement) -> CGWindowID? {
+        var id: CGWindowID = 0
+        guard getAXWindowID(element, &id) == 0, id != 0 else { return nil }
+        return id
+    }
+
+    func hasSpace(_ element: AXUIElement) -> Bool? {
+        guard let id = windowID(element),
+              let spaces = copyWindowSpaces?(connection(), 0x7, [NSNumber(value: id)] as CFArray)?.takeRetainedValue()
+        else { return nil }
+        return CFArrayGetCount(spaces) > 0
     }
 
     func snapshot(
@@ -193,8 +209,7 @@ final class WindowSpaceReader {
         for inventory in inventories.values {
             var idsByElement: [AXUIElement: CGWindowID] = [:]
             for element in inventory.elements {
-                var id: CGWindowID = 0
-                guard getAXWindowID(element, &id) == 0, id != 0 else { continue }
+                guard let id = windowID(element) else { continue }
                 idsByElement[element] = id
                 // Exclude every AX entry, including members already absorbed by tab grouping.
                 candidates.removeValue(forKey: id)

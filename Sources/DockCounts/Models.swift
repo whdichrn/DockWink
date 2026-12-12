@@ -114,12 +114,14 @@ enum AX {
             let frame: CGRect?
             let tabTitles: [String]
             let primaryTitle: String?
+            let hasSpace: Bool?
 
-            init(record: WindowRecord, frame: CGRect?, tabTitles: [String], primaryTitle: String? = nil) {
+            init(record: WindowRecord, frame: CGRect?, tabTitles: [String], primaryTitle: String? = nil, hasSpace: Bool? = nil) {
                 self.record = record
                 self.frame = frame
                 self.tabTitles = tabTitles
                 self.primaryTitle = primaryTitle
+                self.hasSpace = hasSpace
             }
 
             func title(matching slots: [String: Int]) -> String {
@@ -143,8 +145,7 @@ enum AX {
                 guard !absorbed.contains(hostIndex) else { continue }
                 let host = candidates[hostIndex]
                 guard host.record.minimized,
-                      host.tabTitles.count >= 2,
-                      let hostFrame = host.frame else {
+                      host.tabTitles.count >= 2 else {
                     continue
                 }
 
@@ -157,7 +158,6 @@ enum AX {
                     remainingSlots[hostTitle] = count - 1
                 }
 
-                let hostTitleSet = Set(host.tabTitles)
                 let maxAbsorb = host.tabTitles.count - 1
                 var absorbedCount = 0
 
@@ -165,10 +165,11 @@ enum AX {
                     guard absorbedCount < maxAbsorb else { break }
                     guard otherIndex != hostIndex, !absorbed.contains(otherIndex) else { continue }
                     let other = candidates[otherIndex]
-                    guard other.record.minimized else { continue }
-                    guard framesMatch(hostFrame, other.frame) else { continue }
-                    let isDistinctHost = other.tabTitles.count >= 2 && Set(other.tabTitles) != hostTitleSet
-                    guard !isDistinctHost else { continue }
+                    // AppKit's backing windows for inactive tabs can retain a different frame.
+                    // The host has a Space, while an inactive tab has no Space of its own.
+                    guard other.record.minimized, other.hasSpace != true, other.tabTitles.count < 2 else { continue }
+                    let spaceConfirmsBackingWindow = host.hasSpace == true && other.hasSpace == false
+                    guard spaceConfirmsBackingWindow || framesMatch(host.frame, other.frame) else { continue }
 
                     let title = other.title(matching: remainingSlots)
                     if let available = remainingSlots[title], available > 0 {
@@ -241,6 +242,12 @@ enum AX {
     struct WindowInventory {
         let windows: [WindowRecord]
         let elements: [AXUIElement]
+        var filePanels: Int = 0
+        var groupedTabs: Int = 0
+    }
+
+    static func isFilePanel(identifier: String?) -> Bool {
+        identifier == "open-panel" || identifier == "save-panel"
     }
 
     static func windows(pid: pid_t) -> [WindowRecord]? {
@@ -250,13 +257,25 @@ enum AX {
     static func windowInventory(pid: pid_t) -> WindowInventory? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.08)
-        guard let elements = value(app, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
+        var raw: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &raw)
+        guard status == .success, let elements = raw as? [AXUIElement] else {
+            DiagnosticLog.shared.record("inventory pid=\(pid) axError=\(status.rawValue)", changed: "inventory-\(pid)")
+            return nil
+        }
+        var filePanels = 0
         let mainWindow = value(app, kAXMainWindowAttribute).flatMap { ref -> AXUIElement? in
             CFGetTypeID(ref) == AXUIElementGetTypeID() ? (ref as! AXUIElement) : nil
         }
         let items: [(element: AXUIElement, record: WindowRecord)] = elements.compactMap { element in
             guard string(element, kAXRoleAttribute) == kAXWindowRole,
                   [kAXStandardWindowSubrole, kAXDialogSubrole].contains(string(element, kAXSubroleAttribute) ?? "") else {
+                return nil
+            }
+            // AppKit open/save panels can be AXStandardWindow, including when non-modal.
+            // Keep the raw element so the off-Space supplement cannot add it back.
+            if isFilePanel(identifier: string(element, kAXIdentifierAttribute)) {
+                filePanels += 1
                 return nil
             }
             let minimized = value(element, kAXMinimizedAttribute) as? Bool ?? false
@@ -295,21 +314,28 @@ enum AX {
             if item.record.minimized { count += 1 }
         }
         guard minimizedCount >= 2 else {
-            return WindowInventory(windows: items.map(\.record), elements: elements)
+            return WindowInventory(windows: items.map(\.record), elements: elements, filePanels: filePanels)
         }
 
-        let candidates = items.map { item -> WindowTabGrouper.Candidate in
+        let tabTitlesByWindow = items.map { $0.record.minimized ? tabTitles(of: $0.element) : [] }
+        guard tabTitlesByWindow.contains(where: { $0.count >= 2 }) else {
+            return WindowInventory(windows: items.map(\.record), elements: elements, filePanels: filePanels)
+        }
+
+        let candidates = zip(items, tabTitlesByWindow).map { item, titles -> WindowTabGrouper.Candidate in
             guard item.record.minimized else {
                 return WindowTabGrouper.Candidate(record: item.record, frame: nil, tabTitles: [])
             }
             return WindowTabGrouper.Candidate(
                 record: item.record,
                 frame: frame(item.element),
-                tabTitles: tabTitles(of: item.element),
-                primaryTitle: primaryWindowTitle(of: item.element)
+                tabTitles: titles,
+                primaryTitle: primaryWindowTitle(of: item.element),
+                hasSpace: WindowSpaceReader.shared?.hasSpace(item.element)
             )
         }
-        return WindowInventory(windows: WindowTabGrouper.collapse(candidates), elements: elements)
+        let grouped = WindowTabGrouper.collapse(candidates)
+        return WindowInventory(windows: grouped, elements: elements, filePanels: filePanels, groupedTabs: items.count - grouped.count)
     }
 
     struct DockSnapshot {

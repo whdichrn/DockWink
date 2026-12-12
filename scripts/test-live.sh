@@ -51,4 +51,13 @@ if [[ "${DOCKCOUNTS_TEST_MENU:-0}" == "1" ]]; then
     wait "$test_app_pid" 2>/dev/null || true
     test_app_pid=""
 fi
+if [[ "${DOCKCOUNTS_TEST_INSTALLED:-0}" == "1" ]]; then
+    sleep 1
+    DOCKCOUNTS_E2E_EXPECT_MINIMIZED=1 swift test --filter LiveAccessibilityTests/testInstalledEndToEndWindowState
+fi
 DOCKCOUNTS_RESTORE_TEST=1 swift test --filter LiveAccessibilityTests/testRestoreMinimizedFixtureWindow
+if [[ "${DOCKCOUNTS_TEST_INSTALLED:-0}" == "1" ]]; then
+    sleep 1
+    DOCKCOUNTS_E2E_EXPECT_MINIMIZED=0 swift test --filter LiveAccessibilityTests/testInstalledEndToEndWindowState
+fi
+DOCKCOUNTS_CLOSE_FIXTURE_PID="$fixture_pid" swift test --filter LiveAccessibilityTests/testCloseDisposableWindow

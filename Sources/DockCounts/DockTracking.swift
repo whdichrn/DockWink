@@ -57,7 +57,8 @@ struct DockMotion {
 enum DockTrace {
     private static let enabled = ProcessInfo.processInfo.environment["DOCKCOUNTS_DIAGNOSTICS"] == "1"
     private static let logger = Logger(subsystem: "io.github.whdichrn.DockCounts", category: "DockTracking")
-    static func event(_ message: String) {
+    static func event(_ message: String, consoleOnly: Bool = false) {
+        if !consoleOnly { DiagnosticLog.shared.record(message) }
         guard enabled else { return }
         logger.notice("\(message, privacy: .public)")
         FileHandle.standardError.write(Data("\(ProcessInfo.processInfo.systemUptime) \(message)\n".utf8))
@@ -117,4 +118,35 @@ final class DockEventMonitor {
         observer = nil; dockPID = nil
     }
     deinit { stop() }
+}
+
+/// Geometry redraws cannot confirm an empty inventory. Keep the badge alone
+/// for one more poll without handing stale windows to click interception.
+struct BadgeHistory {
+    private struct Sample {
+        let counts: WindowCounts
+        let date: Date
+        var pending = false
+    }
+    private var samples: [pid_t: Sample] = [:]
+
+    mutating func resolve(pid: pid_t, counts: WindowCounts?, sampled: Bool, at now: Date) -> WindowCounts? {
+        if let counts, counts.total > 0 {
+            if sampled { samples[pid] = Sample(counts: counts, date: now) }
+            return counts
+        }
+        guard let sample = samples[pid] else { return counts }
+        guard counts != nil, now.timeIntervalSince(sample.date) < 2, !(sample.pending && sampled) else {
+            reset(pid: pid)
+            return counts
+        }
+        if sampled {
+            samples[pid]?.pending = true
+            DiagnosticLog.shared.record("badge.pendingEmpty pid=\(pid)")
+        }
+        return sample.counts
+    }
+
+    mutating func reset(pid: pid_t) { samples[pid] = nil }
+    mutating func retain(_ pids: Set<pid_t>) { samples = samples.filter { pids.contains($0.key) } }
 }

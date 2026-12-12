@@ -371,6 +371,9 @@ final class BadgeController {
             }
 
             if previous[entry.pid] != presentation {
+                if previous[entry.pid]?.counts != counts {
+                    DockTrace.event("badge.count pid=\(entry.pid) total=\(counts.total) minimized=\(counts.minimized)")
+                }
                 let view = CountBadge(counts: counts, metrics: metrics, appearance: appearance, appearanceMode: appearanceMode, visibilityMode: visibilityMode)
                 if let host = panel.contentView as? NSHostingView<CountBadge> {
                     host.rootView = view
@@ -383,7 +386,7 @@ final class BadgeController {
             let frame = BadgePlacement.frame(tile: tile, size: metrics.size, scale: scale)
             if panel.frame != frame {
                 panel.setFrame(frame, display: true)
-                DockTrace.event("panel.move pid=\(entry.pid) number=\(panel.windowNumber) tile=\(tile) badge=\(frame)")
+                DockTrace.event("panel.move pid=\(entry.pid) number=\(panel.windowNumber) tile=\(tile) badge=\(frame)", consoleOnly: true)
             }
 
             if visible && screens.contains(where: { $0.frame.intersects(frame) }) {

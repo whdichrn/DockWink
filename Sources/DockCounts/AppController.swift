@@ -10,6 +10,12 @@ final class AppController: NSObject, ObservableObject {
     @Published var preferences: AppPreferences {
         didSet {
             store.save(preferences)
+            if oldValue.diagnosticsEnabled != preferences.diagnosticsEnabled {
+                DiagnosticLog.shared.configure(enabled: preferences.diagnosticsEnabled)
+            }
+            if oldValue.badgeWindowScope != preferences.badgeWindowScope {
+                badgeHistory = BadgeHistory()
+            }
             if oldValue.language != preferences.language {
                 L10n.currentLanguage = preferences.language
                 settingsWindow?.title = L10n.t("DockCounts 设置", "DockCounts Settings", preferences.language)
@@ -75,6 +81,7 @@ final class AppController: NSObject, ObservableObject {
     private var lastSnapshot: AX.DockSnapshot?
     private var dockEntries: [DockEntry] = []
     private var windowCache = WindowInventoryCache()
+    private var badgeHistory = BadgeHistory()
     private var badgeScopeSnapshot: WindowScopeSnapshot?
     private let events = DockEventMonitor()
     private var motion = DockMotion()
@@ -120,6 +127,7 @@ final class AppController: NSObject, ObservableObject {
     }
 
     func start() {
+        DiagnosticLog.shared.configure(enabled: preferences.diagnosticsEnabled)
         applyAppearanceMode()
         events.onChange = { [weak self] in
             guard let self else { return }
@@ -411,7 +419,19 @@ final class AppController: NSObject, ObservableObject {
                     for (pid, inventory) in inventories {
                         self.windowCache.record(pid: pid, windows: inventory.windows, at: finished)
                     }
+                    if self.preferences.diagnosticsEnabled {
+                        for (pid, inventory) in inventories {
+                            let app = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "-"
+                            let extra = scopeSnapshot?.additionalWindows[pid]?.count ?? 0
+                            let minimized = inventory.windows.filter(\.minimized).count
+                            DiagnosticLog.shared.record(
+                                "inventory pid=\(pid) app=\(app) raw=\(inventory.elements.count) panels=\(inventory.filePanels) grouped=\(inventory.groupedTabs) windows=\(inventory.windows.count) minimized=\(minimized) extra=\(extra) spaces=\(scopeSnapshot != nil)",
+                                changed: "inventory-\(pid)"
+                            )
+                        }
+                    }
                     self.windowCache.retain(self.runningPIDs)
+                    self.badgeHistory.retain(self.runningPIDs)
                     self.badgeScopeSnapshot = scopeSnapshot
                     if collectBadgeScopes, self.badgeWindowScopesAvailable != (scopeSnapshot != nil) {
                         self.badgeWindowScopesAvailable = scopeSnapshot != nil
@@ -421,17 +441,18 @@ final class AppController: NSObject, ObservableObject {
                         let windows: [WindowRecord]? = combined.isEmpty ? nil : combined.flatMap { $0 }
                         return DockEntry(pid: entry.pid, pids: entry.pids, name: entry.name, url: entry.url, frame: entry.frame, windows: windows)
                     }
-                    self.renderCurrentState()
+                    self.renderCurrentState(newInventory: Set(inventories.keys))
                 }
             }
         }
     }
 
-    private func renderCurrentState() {
+    private func renderCurrentState(newInventory: Set<pid_t> = []) {
         let active = servicesActive && preferences.needsDock && trusted
         clicks.dockPID = dockPID
         clicks.entries = active && preferences.windowSelectionEnabled && !menuOpen && visibility.isVisible ? dockEntries : []
         if active && preferences.badgesEnabled {
+            let now = Date()
             badges.update(
                 dockEntries,
                 visible: visibility.isVisible,
@@ -440,10 +461,19 @@ final class AppController: NSObject, ObservableObject {
                 appearance: preferences.appearance,
                 appearanceMode: preferences.appearanceMode
             ) { entry in
-                guard let badgeScopeSnapshot else { return entry.counts }
-                return badgeScopeSnapshot.counts(for: entry, scope: preferences.badgeWindowScope, dockFrame: lastSnapshot?.frame)
+                let counts = badgeScopeSnapshot?.counts(for: entry, scope: preferences.badgeWindowScope, dockFrame: lastSnapshot?.frame) ?? entry.counts
+                if let windows = entry.windows, !windows.isEmpty, counts?.total == 0 {
+                    // A genuine scope change must immediately hide out-of-scope windows.
+                    badgeHistory.reset(pid: entry.pid)
+                    return counts
+                }
+                return badgeHistory.resolve(
+                    pid: entry.pid, counts: counts,
+                    sampled: entry.pids.allSatisfy(newInventory.contains), at: now
+                )
             }
         } else {
+            badgeHistory = BadgeHistory()
             badges.hide()
         }
     }
@@ -569,6 +599,7 @@ final class AppController: NSObject, ObservableObject {
         intercepting = false
         dockEntries = []
         windowCache.reset()
+        badgeHistory = BadgeHistory()
         badgeScopeSnapshot = nil
         visibility.reset()
         nextGeometryPoll = .distantPast
@@ -593,7 +624,11 @@ final class AppController: NSObject, ObservableObject {
         let knownDockPID = dockPID
 
         inventoryWorker.async { [weak self] in
-            let windows = pids.compactMap { AX.windows(pid: $0) }.flatMap { $0 }
+            let inventories = pids.compactMap { AX.windowInventory(pid: $0) }
+            // Missing AX data and an open file chooser are both unsafe reasons to reopen.
+            guard inventories.count == pids.count else { return }
+            let windows = inventories.flatMap(\.windows)
+            if windows.isEmpty && inventories.contains(where: { $0.filePanels > 0 }) { return }
             let summary = AX.cgWindowSummary(pids: pidSet)
             DispatchQueue.main.async {
                 guard let self,
@@ -632,6 +667,7 @@ final class AppController: NSObject, ObservableObject {
                     )
                 case .reopenApp:
                     guard let bundleURL, self.switchEnhancer.canReopen(pid: targetPID) else { return }
+                    DiagnosticLog.shared.record("cmdTab.reopen pid=\(targetPID)")
                     if app.isHidden { app.unhide() }
                     self.inventoryWorker.async {
                         let pressed = AX.pressDockItem(for: bundleURL, dockPID: knownDockPID)
@@ -713,12 +749,30 @@ final class AppController: NSObject, ObservableObject {
             self.refresh(force: true)
         }
 
-        picker.onCloseWindow = { [weak self] window in
+        picker.onCloseWindow = { [weak self] window, completion in
             guard let self else { return }
-            _ = WindowActivator.close(window: window)
-            self.inventoryRevision += 1
-            self.nextInventoryPoll = .distantPast
-            self.refresh(force: true)
+            let pid = window.pid != 0 ? window.pid : fallbackPID
+            let finish: (WindowActivator.CloseResult) -> Void = { [weak self] result in
+                DiagnosticLog.shared.record("close pid=\(pid) result=\(result)")
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    completion(result)
+                    if result == .closed {
+                        self.badgeHistory.reset(pid: fallbackPID)
+                        self.badgeHistory.reset(pid: pid)
+                    }
+                    self.inventoryRevision += 1
+                    self.nextInventoryPoll = .distantPast
+                    self.refresh(force: true)
+                }
+            }
+            self.inventoryWorker.async {
+                guard WindowActivator.requestClose(window: window) else { return finish(.unsupported) }
+                // A successful AXPress may just have presented a save confirmation.
+                self.inventoryWorker.asyncAfter(deadline: .now() + 0.35) {
+                    finish(WindowActivator.confirmClose(window: window, pid: pid))
+                }
+            }
         }
 
         if let anchorIcon, let point {

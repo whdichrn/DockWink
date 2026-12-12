@@ -60,12 +60,38 @@ enum WindowActivator {
         return minimize(window: window)
     }
 
-    @discardableResult
-    static func close(window: WindowRecord) -> Bool {
-        guard let closeButton = AX.value(window.element, kAXCloseButtonAttribute),
-              CFGetTypeID(closeButton) == AXUIElementGetTypeID() else {
-            return false
+    enum CloseResult {
+        case closed, unsupported, unconfirmed
+    }
+
+    static func requestClose(window: WindowRecord) -> Bool {
+        let target = window.element
+        let button: AXUIElement?
+        if let ref = AX.value(target, kAXCloseButtonAttribute), CFGetTypeID(ref) == AXUIElementGetTypeID() {
+            button = (ref as! AXUIElement)
+        } else {
+            // Only use an explicitly marked window control belonging to this window.
+            button = AX.children(target).prefix(32).first {
+                AX.string($0, kAXSubroleAttribute) == kAXCloseButtonSubrole
+                    && AX.value($0, kAXWindowAttribute).map { CFEqual($0, target) } == true
+            }
         }
-        return AXUIElementPerformAction(closeButton as! AXUIElement, kAXPressAction as CFString) == .success
+        if let button {
+            guard (AX.value(button, kAXEnabledAttribute) as? Bool) != false else { return false }
+            return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+        }
+        var actions: CFArray?
+        guard AXUIElementCopyActionNames(target, &actions) == .success,
+              (actions as? [String])?.contains("AXClose") == true else { return false }
+        return AXUIElementPerformAction(target, "AXClose" as CFString) == .success
+    }
+
+    static func confirmClose(window: WindowRecord, pid: pid_t) -> CloseResult {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        guard let windows = AX.value(app, kAXWindowsAttribute) as? [AXUIElement] else {
+            return NSRunningApplication(processIdentifier: pid) == nil ? .closed : .unconfirmed
+        }
+        return windows.contains { CFEqual($0, window.element) } ? .unconfirmed : .closed
     }
 }

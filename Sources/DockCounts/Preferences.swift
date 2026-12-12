@@ -264,6 +264,7 @@ enum CmdTabAction: Equatable {
 
 struct AppPreferences: Codable, Equatable {
     var enabled = true
+    var diagnosticsEnabled = false
     var badgesEnabled = true
     var badgeVisibility: BadgeVisibilityMode = .auto
     var badgeWindowScope: BadgeWindowScope = .allWindows
@@ -281,7 +282,7 @@ struct AppPreferences: Codable, Equatable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, badgesEnabled, badgeVisibility, badgeWindowScope, windowSelectionEnabled, triggerMode, minimizeActiveSingleWindow
+        case enabled, diagnosticsEnabled, badgesEnabled, badgeVisibility, badgeWindowScope, windowSelectionEnabled, triggerMode, minimizeActiveSingleWindow
         case secondClickRunsNativeAction
         case cmdTabRestoreMinimized, cmdTabMultiMinimizedBehavior, cmdTabReopenEmptyApp, appearanceMode, language, appearance
         case selectSingleWindow
@@ -291,6 +292,7 @@ struct AppPreferences: Codable, Equatable {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? enabled
+        diagnosticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .diagnosticsEnabled) ?? false
         badgesEnabled = try c.decodeIfPresent(Bool.self, forKey: .badgesEnabled) ?? badgesEnabled
         badgeVisibility = try c.decodeIfPresent(BadgeVisibilityMode.self, forKey: .badgeVisibility) ?? badgeVisibility
         badgeWindowScope = (try? c.decodeIfPresent(BadgeWindowScope.self, forKey: .badgeWindowScope)) ?? badgeWindowScope
@@ -313,6 +315,7 @@ struct AppPreferences: Codable, Equatable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(enabled, forKey: .enabled)
+        try c.encode(diagnosticsEnabled, forKey: .diagnosticsEnabled)
         try c.encode(badgesEnabled, forKey: .badgesEnabled)
         try c.encode(badgeVisibility, forKey: .badgeVisibility)
         try c.encode(badgeWindowScope, forKey: .badgeWindowScope)
