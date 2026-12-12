@@ -95,7 +95,7 @@ enum UpdateCheckState: Equatable {
 }
 
 final class UpdateChecker: ObservableObject, @unchecked Sendable {
-    static let latestReleaseAPI = URL(string: "https://api.github.com/repos/whdichrn/DockCounts/releases/latest")!
+    static let latestReleaseAPI = URL(string: "https://api.github.com/repos/whdichrn/DockWink/releases/latest")!
 
     @Published private(set) var state: UpdateCheckState = .idle
     private let fetcher: @Sendable () async throws -> (Data, URLResponse)

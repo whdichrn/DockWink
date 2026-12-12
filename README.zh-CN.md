@@ -44,11 +44,9 @@ Dock 点按和 ⌘Tab 切换共用同一个窗口菜单。点按 Dock 图标时�
 
 ## 下载与安装
 
-本文介绍 DockWink。若最新发行包仍为 DockCounts，请按该版本的说明安装，或从本仓库构建 DockWink。
-
 **从 DockCounts 升级** 请先退出旧版，将 `/Applications/DockCounts.app` 改名为 `DockWink.app`，再用新版覆盖。两者共用应用标识和设置，请仅保留一份。升级后请检查辅助功能权限和登录项。
 
-1. 前往 [GitHub Releases](https://github.com/whdichrn/DockCounts/releases) 下载最新通用版 ZIP 压缩包（支持 Apple Silicon 与 Intel，系统要求 macOS 15+）。
+1. 前往 [GitHub Releases](https://github.com/whdichrn/DockWink/releases/latest) 下载最新通用版 ZIP 压缩包（支持 Apple Silicon 与 Intel，系统要求 macOS 15+）。
 2. 解压后将 `DockWink.app` 拖入 `/Applications`（应用程序）目录并启动。
 3. 在 **系统设置 → 隐私与安全性 → 辅助功能** 中允许 `DockWink`。
    > **提示**：公开下载包使用 ad-hoc 签名，跨版本覆盖升级后若系统提示未授权，请在辅助功能列表中移除旧记录并重新勾选 `/Applications/DockWink.app`。从源码本地构建时脚本会自动使用本机开发证书签名，后续更新无需重复授权。

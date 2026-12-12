@@ -2,6 +2,12 @@ import XCTest
 @testable import DockCounts
 
 final class UpdateCheckerTests: XCTestCase {
+    func testReleaseLinksUseDockWinkRepository() {
+        XCTAssertEqual(ProjectLinks.home.absoluteString, "https://github.com/whdichrn/DockWink")
+        XCTAssertEqual(ProjectLinks.releases.absoluteString, "https://github.com/whdichrn/DockWink/releases")
+        XCTAssertEqual(UpdateChecker.latestReleaseAPI.absoluteString, "https://api.github.com/repos/whdichrn/DockWink/releases/latest")
+    }
+
     func testAppVersionParsingAndSemverOrdering() {
         XCTAssertEqual(AppVersion("v0.5.1"), AppVersion("0.5.1"))
         XCTAssertEqual(AppVersion("0.5.2-rc.1"), AppVersion("0.5.2"))
@@ -17,7 +23,7 @@ final class UpdateCheckerTests: XCTestCase {
     }
 
     func testEvaluateHandlesNewerSameDraftAndPrerelease() {
-        let url = URL(string: "https://github.com/whdichrn/DockCounts/releases/tag/v0.6.0")!
+        let url = URL(string: "https://github.com/whdichrn/DockWink/releases/tag/v0.6.0")!
         let newer = ReleaseInfo(tagName: "v0.6.0", htmlURL: url)
         XCTAssertEqual(
             UpdateChecker.evaluate(currentVersion: "0.5.1", release: newer),
@@ -47,7 +53,7 @@ final class UpdateCheckerTests: XCTestCase {
 
     @MainActor
     func testCheckHandlesSuccessUpToDateAndHttpError() async {
-        let releaseURL = "https://github.com/whdichrn/DockCounts/releases/tag/v0.6.0"
+        let releaseURL = "https://github.com/whdichrn/DockWink/releases/tag/v0.6.0"
         let jsonNewer = """
         {"tag_name":"v0.6.0","html_url":"\(releaseURL)","draft":false,"prerelease":false}
         """.data(using: .utf8)!

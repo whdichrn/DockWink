@@ -44,11 +44,9 @@ In the example above, Notes shows `4↓1` for four windows with one minimized. P
 
 ## Installation
 
-This guide covers DockWink. If the latest release is still named DockCounts, follow its installation instructions or build DockWink from source.
-
 **Upgrading from DockCounts** Quit the old app, rename `/Applications/DockCounts.app` to `DockWink.app`, then replace it with the new version. Both names share the same bundle ID and preferences. Keep a single copy and check Accessibility and Login Items after upgrading.
 
-1. Download the latest universal ZIP (Apple Silicon & Intel, macOS 15+) from [GitHub Releases](https://github.com/whdichrn/DockCounts/releases).
+1. Download the latest universal ZIP (Apple Silicon & Intel, macOS 15+) from [GitHub Releases](https://github.com/whdichrn/DockWink/releases/latest).
 2. Extract and move `DockWink.app` into `/Applications`, then launch it.
 3. Grant Accessibility access under **System Settings → Privacy & Security → Accessibility**.
    > **Note**: Release archives are ad-hoc signed. If macOS prompts for Accessibility again after replacing an older release build, remove the old entry in Accessibility settings and re-enable `/Applications/DockWink.app`. Local builds from source automatically sign with an installed development certificate so future updates keep permissions.

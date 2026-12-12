@@ -424,7 +424,7 @@ final class PreferencesStore {
 }
 
 enum ProjectLinks {
-    static let home = URL(string: "https://github.com/whdichrn/DockCounts")!
+    static let home = URL(string: "https://github.com/whdichrn/DockWink")!
     static let releases = home.appendingPathComponent("releases")
     static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
