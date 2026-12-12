@@ -4,6 +4,7 @@ import AppKit
 struct SettingsView: View {
     @ObservedObject var controller: AppController
     @State private var confirmReset = false
+    @State private var showPrivacy = false
     @State private var confirmClear = false
 
     var body: some View {
@@ -14,7 +15,8 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 switch controller.settingsTab {
                 case .general: generalTab
-                case .enhancement: enhancementTab
+                case .dock: dockTab
+                case .cmdTab: cmdTabTab
                 case .appearance: appearanceTab
                 case .about: aboutTab
                 }
@@ -48,12 +50,8 @@ struct SettingsView: View {
         .onChange(of: controller.trusted) { _, _ in scheduleResize(animated: true) }
         .onChange(of: controller.minimizeToApplication) { _, _ in scheduleResize(animated: true) }
         .onChange(of: controller.login.state) { _, _ in scheduleResize(animated: true) }
-        .onChange(of: controller.preferences.windowSelectionEnabled) { _, _ in scheduleResize(animated: true) }
-        .onChange(of: controller.preferences.minimizeActiveSingleWindow) { _, _ in scheduleResize(animated: true) }
-        .onChange(of: controller.preferences.secondClickRunsNativeAction) { _, _ in scheduleResize(animated: true) }
-        .onChange(of: controller.preferences.cmdTabRestoreMinimized) { _, _ in scheduleResize(animated: true) }
-        .onChange(of: controller.preferences.cmdTabReopenEmptyApp) { _, _ in scheduleResize(animated: true) }
         .onChange(of: controller.preferences.badgesEnabled) { _, _ in scheduleResize(animated: true) }
+        .onChange(of: controller.preferences.badgeWindowScope) { _, _ in scheduleResize(animated: true) }
         .onChange(of: controller.badgeWindowScopesAvailable) { _, _ in scheduleResize(animated: true) }
         .onChange(of: controller.preferences.language) { _, _ in scheduleResize(animated: true) }
     }
@@ -68,8 +66,9 @@ struct SettingsView: View {
         let lang = controller.preferences.language
         return HStack(spacing: 6) {
             tabButton(.general, title: L10n.t("通用", "General", lang), symbol: "gearshape")
-            tabButton(.enhancement, title: L10n.t("增强", "Enhancement", lang), symbol: "sparkles")
-            tabButton(.appearance, title: L10n.t("外观", "Appearance", lang), symbol: "circle.lefthalf.filled")
+            tabButton(.dock, title: "Dock", symbol: "dock.rectangle")
+            tabButton(.cmdTab, title: "⌘Tab", symbol: "keyboard")
+            tabButton(.appearance, title: lang.appearance, symbol: "circle.lefthalf.filled")
             tabButton(.about, title: L10n.t("关于", "About", lang), symbol: "info.circle")
         }
         .padding(.horizontal, 16)
@@ -87,10 +86,11 @@ struct SettingsView: View {
                 Image(systemName: symbol)
                     .font(.system(size: 12, weight: selected ? .semibold : .regular))
                 Text(title)
+                    .lineLimit(1)
                     .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
             }
             .foregroundStyle(selected ? Color.primary : Color.secondary)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -124,7 +124,7 @@ struct SettingsView: View {
                         }
                     }
                     Spacer()
-                    Toggle("", isOn: $controller.preferences.enabled)
+                    Toggle(lang.enableDockWink, isOn: $controller.preferences.enabled)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .accessibilityIdentifier("master-enabled")
@@ -180,7 +180,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            SettingsCard(title: L10n.t("诊断", "Diagnostics", lang)) {
+            SettingsCard(title: lang.diagnostics) {
                 SettingsRow {
                     Toggle(L10n.t("记录本机日志", "Local logs", lang), isOn: $controller.preferences.diagnosticsEnabled)
                         .toggleStyle(.switch)
@@ -214,111 +214,161 @@ struct SettingsView: View {
         }
     }
 
-    private var enhancementTab: some View {
+    private func toggleRow(_ title: String, _ value: Binding<Bool>, id: String, symbol: String? = nil) -> some View {
+        SettingsRow {
+            if let symbol {
+                Label(title, systemImage: symbol).fontWeight(.semibold)
+            } else {
+                Text(title)
+            }
+            Spacer()
+            Toggle(title, isOn: value)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .accessibilityIdentifier(id)
+        }
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11.5))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
+    }
+
+    private var dockTab: some View {
         let lang = controller.preferences.language
-        let clickSummary = controller.preferences.triggerMode.summary(in: lang)
-            + (controller.preferences.minimizeActiveSingleWindow
-                ? L10n.t(" 前台单窗口再次点按直接最小化。", " Clicking a frontmost single window minimizes it.", lang)
-                : "")
-            + (controller.preferences.secondClickRunsNativeAction
-                ? L10n.t(" 菜单已开时再点同一图标执行原生行为。", " Re-clicking while open runs native Dock.", lang)
-                : L10n.t(" 菜单已开时再点同一图标仅关闭菜单。", " Re-clicking while open only dismisses the menu.", lang))
-
+        let prefs = controller.preferences
         return VStack(alignment: .leading, spacing: 12) {
-            SettingsCard(title: L10n.t("Dock 点按增强", "Dock Click Enhancement", lang)) {
-                SettingsRow {
-                    Text(L10n.t("点按图标选择窗口", "Click Dock icon to pick window", lang))
-                    Spacer()
-                    Toggle("", isOn: $controller.preferences.windowSelectionEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .accessibilityIdentifier("window-selection-enabled")
-                }
+            SettingsCard {
+                toggleRow(lang.dockBadges, $controller.preferences.badgesEnabled, id: "badges-enabled", symbol: "app.badge")
                 SettingsDivider()
-                SettingsRow {
-                    Text(L10n.t("触发条件", "Trigger condition", lang))
-                    Spacer()
-                    Picker(L10n.t("触发条件", "Trigger condition", lang), selection: $controller.preferences.triggerMode) {
-                        ForEach(WindowTriggerMode.allCases) { mode in
-                            Text(mode.title(in: lang)).tag(mode)
+                Group {
+                    SettingsRow {
+                        let title = L10n.t("总窗口数", "Total Count", lang)
+                        Text(title)
+                        Spacer()
+                        Picker(title, selection: $controller.preferences.badgeVisibility) {
+                            ForEach(BadgeVisibilityMode.allCases) { mode in
+                                Text(mode.title(in: lang)).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 246)
+                        .accessibilityIdentifier("badge-visibility")
+                    }
+                    hint(L10n.t("始终显示已最小化的数量。选择“自动”时，全部最小化后隐藏总数。",
+                                "The minimized count stays visible. Auto hides the total when all windows are minimized.", lang))
+                    SettingsDivider()
+                    SettingsRow {
+                        let title = L10n.t("统计范围", "Count Scope", lang)
+                        Text(title)
+                        Spacer()
+                        Picker(title, selection: $controller.preferences.badgeWindowScope) {
+                            ForEach(BadgeWindowScope.allCases) { scope in
+                                Text(scope.title(in: lang)).tag(scope)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 190)
+                        .accessibilityIdentifier("badge-window-scope")
+                    }
+                }
+                .disabled(!prefs.badgesEnabled)
+                if prefs.badgesEnabled && !controller.badgeWindowScopesAvailable {
+                    hint(L10n.t("暂时无法读取桌面归属，正在统计应用提供的窗口。",
+                                "Desktop information is unavailable. Counting the windows reported by each app.", lang))
+                } else {
+                    hint(prefs.badgeWindowScope.summary(in: lang))
+                }
+            }
+            SettingsCard {
+                toggleRow(lang.dockClick, $controller.preferences.dockClickEnabled, id: "window-selection-enabled", symbol: "cursorarrow.click")
+                SettingsDivider()
+                Group {
+                    toggleRow(lang.showWindowMenu, $controller.preferences.dockClickShowsWindowMenu, id: "dock-show-window-menu")
+                    Group {
+                        SettingsRow {
+                            let title = L10n.t("显示条件", "Show For", lang)
+                            Text(title)
+                            Spacer()
+                            Picker(title, selection: $controller.preferences.triggerMode) {
+                                ForEach(WindowTriggerMode.allCases) { mode in
+                                    Text(mode.title(in: lang)).tag(mode)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .frame(width: 268)
+                            .accessibilityIdentifier("window-trigger-mode")
+                        }
+                        SettingsRow {
+                            let title = L10n.t("菜单打开时再次点按图标", "Click Icon Again While Menu Is Open", lang)
+                            Text(title)
+                            Spacer()
+                            Picker(title, selection: $controller.preferences.secondClickRunsNativeAction) {
+                                Text(L10n.t("系统默认", "System Default", lang)).tag(true)
+                                Text(L10n.t("仅收起菜单", "Dismiss Menu", lang)).tag(false)
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(width: 190)
+                            .accessibilityIdentifier("second-click-native-action")
                         }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 200)
-                    .disabled(!controller.preferences.windowSelectionEnabled)
-                    .accessibilityIdentifier("window-trigger-mode")
+                    .padding(.leading, 18)
+                    .disabled(!prefs.dockClickShowsWindowMenu)
+                    SettingsDivider()
+                    toggleRow(L10n.t("最小化前台应用的唯一窗口", "Minimize Active Single Window", lang),
+                              $controller.preferences.minimizeActiveSingleWindow, id: "minimize-active-single-window")
+                    hint(L10n.t("开启后，点按前台应用的 Dock 图标会优先最小化其唯一窗口。",
+                                "When enabled, this takes priority over showing the Window Menu.", lang))
                 }
-                SettingsDivider()
-                SettingsRow {
-                    Text(L10n.t("前台单窗口再次点按时直接最小化", "Click active single window to minimize", lang))
-                    Spacer()
-                    Toggle("", isOn: $controller.preferences.minimizeActiveSingleWindow)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .disabled(!controller.preferences.windowSelectionEnabled)
-                        .accessibilityIdentifier("minimize-active-single-window")
-                }
-                SettingsDivider()
-                SettingsRow {
-                    Text(L10n.t("菜单已开时再次点按执行原生行为", "Repeat click while open runs native Dock", lang))
-                    Spacer()
-                    Toggle("", isOn: $controller.preferences.secondClickRunsNativeAction)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .disabled(!controller.preferences.windowSelectionEnabled)
-                        .accessibilityIdentifier("second-click-native-action")
-                }
-                SettingsDivider()
-                Text(clickSummary)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                .disabled(!prefs.dockClickEnabled)
             }
+        }
+    }
 
-            SettingsCard(title: L10n.t("⌘Tab 切换增强", "⌘Tab Switch Enhancement", lang)) {
-                SettingsRow {
-                    Text(L10n.t("全部最小化时自动处理", "Handle when all windows are minimized", lang))
-                    Spacer()
-                    Toggle("", isOn: $controller.preferences.cmdTabRestoreMinimized)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .accessibilityIdentifier("cmdtab-restore-minimized")
-                }
-                SettingsDivider()
-                SettingsRow {
-                    Text(L10n.t("多个最小化窗口", "Multiple minimized windows", lang))
-                    Spacer()
-                    Picker(L10n.t("多个最小化窗口", "Multiple minimized windows", lang), selection: $controller.preferences.cmdTabMultiMinimizedBehavior) {
-                        ForEach(CmdTabMultiMinimizedBehavior.allCases) { behavior in
-                            Text(behavior.title(in: lang)).tag(behavior)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 236)
-                    .disabled(!controller.preferences.cmdTabRestoreMinimized)
-                    .accessibilityIdentifier("cmdtab-multi-behavior")
-                }
-                SettingsDivider()
-                SettingsRow {
-                    Text(L10n.t("零窗口应用自动新建窗口", "Reopen apps with zero windows", lang))
-                    Spacer()
-                    Toggle("", isOn: $controller.preferences.cmdTabReopenEmptyApp)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .accessibilityIdentifier("cmdtab-reopen-empty")
-                }
-                SettingsDivider()
-                Text(L10n.t("仅在通过 ⌘Tab 切换且确认应用在其他空间无可见窗口时触发。", "Triggers only after ⌘Tab when the app has no on-screen windows in any Space.", lang))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+    private var cmdTabTab: some View {
+        let lang = controller.preferences.language
+        let prefs = controller.preferences
+        return VStack(alignment: .leading, spacing: 12) {
+            SettingsCard {
+                toggleRow(lang.cmdTab, $controller.preferences.cmdTabEnabled, id: "cmdtab-enabled", symbol: "rectangle.on.rectangle")
+                hint(L10n.t("仅在使用 ⌘Tab 切换应用时生效。切换桌面或应用已有可见窗口时跳过。",
+                            "Only applies when switching apps with ⌘Tab. Skips desktop changes and apps with visible windows.", lang))
             }
+            Group {
+                SettingsCard(title: L10n.t("窗口全部最小化时", "All Windows Minimized", lang)) {
+                    toggleRow(L10n.t("恢复最小化的窗口", "Restore Minimized Windows", lang),
+                              $controller.preferences.cmdTabRestoreMinimized, id: "cmdtab-restore-minimized")
+                    SettingsDivider()
+                    SettingsRow {
+                        let title = L10n.t("多个窗口时", "Multiple Windows", lang)
+                        Text(title)
+                        Spacer()
+                        Picker(title, selection: $controller.preferences.cmdTabMultiMinimizedBehavior) {
+                            ForEach(CmdTabMultiMinimizedBehavior.allCases) { behavior in
+                                Text(behavior.title(in: lang)).tag(behavior)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 205)
+                        .disabled(!prefs.cmdTabRestoreMinimized)
+                        .accessibilityIdentifier("cmdtab-multi-behavior")
+                    }
+                }
+                SettingsCard(title: L10n.t("没有打开的窗口时", "No Open Windows", lang)) {
+                    toggleRow(L10n.t("新建窗口", "Open a New Window", lang),
+                              $controller.preferences.cmdTabReopenEmptyApp, id: "cmdtab-reopen-empty")
+                }
+            }
+            .disabled(!prefs.cmdTabEnabled)
         }
     }
 
@@ -341,129 +391,71 @@ struct SettingsView: View {
     private var appearanceTab: some View {
         let lang = controller.preferences.language
         return VStack(alignment: .leading, spacing: 12) {
-            SettingsCard(title: L10n.t("外观模式", "Appearance Mode", lang)) {
-                appearanceRow(L10n.t("应用程序", "App", lang), symbol: "macwindow",
+            SettingsCard {
+                appearanceRow("DockWink", symbol: "macwindow",
                               mode: $controller.preferences.appAppearanceMode, id: "app-appearance-mode")
-                SettingsDivider()
-                appearanceRow(L10n.t("窗口菜单", "Windows Menu", lang), symbol: "menubar.rectangle",
-                              mode: $controller.preferences.windowMenuAppearanceMode, id: "window-menu-appearance-mode")
-                SettingsDivider()
-                appearanceRow(L10n.t("Dock 角标", "Dock Badges", lang), symbol: "app.badge",
-                              mode: $controller.preferences.badgeAppearanceMode, id: "badge-appearance-mode")
             }
-
-            SettingsCard(title: L10n.t("Dock 角标", "Dock Badges", lang)) {
-                SettingsRow {
-                    Text(L10n.t("显示 Dock 窗口角标", "Show Dock window badges", lang))
-                    Spacer()
-                    Toggle("", isOn: $controller.preferences.badgesEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .accessibilityIdentifier("badges-enabled")
-                }
+            SettingsCard {
+                appearanceRow(lang.windowMenu, symbol: "menubar.rectangle",
+                              mode: $controller.preferences.windowMenuAppearanceMode, id: "window-menu-appearance-mode")
+                WindowMenuPreview(language: lang)
+                    .id(lang)
+                    .previewScheme(controller.preferences.windowMenuAppearanceMode)
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 12)
+            }
+            SettingsCard {
+                appearanceRow(lang.dockBadges, symbol: "app.badge",
+                              mode: $controller.preferences.badgeAppearanceMode, id: "badge-appearance-mode")
                 SettingsDivider()
-                SettingsRow {
-                    Text(L10n.t("总窗口数", "Total Count", lang))
-                    Spacer()
-                    Picker(L10n.t("总窗口数", "Total Count", lang), selection: $controller.preferences.badgeVisibility) {
-                        ForEach(BadgeVisibilityMode.allCases) { mode in
-                            Text(mode.title(in: lang)).tag(mode)
+                HStack(spacing: 0) {
+                    BadgePreview(preferences: controller.preferences)
+                        .previewScheme(controller.preferences.badgeAppearanceMode)
+                        .frame(width: 108)
+                    VStack(spacing: 0) {
+                        SettingsRow {
+                            let title = L10n.t("风格", "Style", lang)
+                            Text(title)
+                            Spacer()
+                            Picker(title, selection: $controller.preferences.appearance.preset) {
+                                ForEach(BadgePreset.allCases) { preset in
+                                    Text(preset.title(in: lang)).tag(preset)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(width: 195)
+                            .accessibilityIdentifier("badge-preset")
+                        }
+                        SettingsRow {
+                            let title = L10n.t("尺寸", "Size", lang)
+                            Text(title)
+                            Spacer()
+                            Picker(title, selection: $controller.preferences.appearance.size) {
+                                ForEach(BadgeSize.allCases) { size in
+                                    Text(size.title(in: lang)).tag(size)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .frame(width: 195)
+                            .accessibilityIdentifier("badge-size")
+                        }
+                        SettingsRow {
+                            let title = L10n.t("背景不透明度", "Opacity", lang)
+                            Text(title)
+                            Spacer()
+                            Slider(value: $controller.preferences.appearance.opacity, in: 0.4...1.0) { Text(title) }
+                                .labelsHidden()
+                                .frame(width: 147)
+                                .accessibilityIdentifier("badge-opacity")
+                            Text(controller.preferences.appearance.opacity.formatted(.percent.precision(.fractionLength(0))))
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 38, alignment: .trailing)
                         }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 246)
-                    .disabled(!controller.preferences.badgesEnabled)
-                    .accessibilityIdentifier("badge-visibility")
                 }
-                SettingsDivider()
-                SettingsRow {
-                    Text(L10n.t("统计范围", "Count Scope", lang))
-                    Spacer()
-                    Picker(L10n.t("统计范围", "Count Scope", lang), selection: $controller.preferences.badgeWindowScope) {
-                        ForEach(BadgeWindowScope.allCases) { scope in
-                            Text(scope.title(in: lang)).tag(scope)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .frame(width: 170)
-                    .disabled(!controller.preferences.badgesEnabled)
-                    .help(L10n.t(
-                        "以 Dock 所在的显示器为准。选择“当前显示器”可统计该显示器上的所有桌面。",
-                        "Uses the display containing the Dock. Current Display includes all desktops on that display.",
-                        lang
-                    ))
-                    .accessibilityIdentifier("badge-window-scope")
-                }
-                if controller.preferences.badgesEnabled && !controller.badgeWindowScopesAvailable {
-                    Text(L10n.t(
-                        "暂时无法读取桌面归属，正在统计应用提供的窗口。",
-                        "Desktop information is unavailable. Counting the windows reported by each app.",
-                        lang
-                    ))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 9)
-                }
-                SettingsDivider()
-                SettingsRow {
-                    Text(L10n.t("角标风格", "Badge Style", lang))
-                    Spacer()
-                    Picker(L10n.t("角标风格", "Badge Style", lang), selection: $controller.preferences.appearance.preset) {
-                        ForEach(BadgePreset.allCases) { preset in
-                            Text(preset.title(in: lang)).tag(preset)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .frame(width: 148)
-                    .disabled(!controller.preferences.badgesEnabled)
-                    .accessibilityIdentifier("badge-preset")
-                }
-                SettingsDivider()
-                SettingsRow {
-                    Text(L10n.t("角标尺寸", "Badge Size", lang))
-                    Spacer()
-                    Picker(L10n.t("角标尺寸", "Badge Size", lang), selection: $controller.preferences.appearance.size) {
-                        ForEach(BadgeSize.allCases) { size in
-                            Text(size.title(in: lang)).tag(size)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 152)
-                    .disabled(!controller.preferences.badgesEnabled)
-                    .accessibilityIdentifier("badge-size")
-                }
-                SettingsDivider()
-                SettingsRow {
-                    Text(L10n.t("背景不透明度", "Opacity", lang))
-                    Spacer(minLength: 16)
-                    Slider(value: $controller.preferences.appearance.opacity, in: 0.4...1.0)
-                        .frame(width: 170)
-                        .disabled(!controller.preferences.badgesEnabled)
-                        .accessibilityIdentifier("badge-opacity")
-                    Text(controller.preferences.appearance.opacity.formatted(.percent.precision(.fractionLength(0))))
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 38, alignment: .trailing)
-                }
-                SettingsDivider()
-                Text(
-                    L10n.t(
-                        "已最小化数量（↓b）在有最小化时始终显示；“自动”在未全部最小化时显示总窗口数，全部最小化时仅显示 ↓b。",
-                        "Minimized count (↓b) always appears when > 0. Auto shows total count unless all windows are minimized.",
-                        lang
-                    )
-                )
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
             }
         }
     }
@@ -492,41 +484,38 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            HStack(spacing: 16) {
-                Link(L10n.t("项目主页", "Homepage", lang), destination: ProjectLinks.home)
-                    .accessibilityIdentifier("project-home")
-                Link(L10n.t("版本与下载", "Releases", lang), destination: ProjectLinks.releases)
-            }
-            .padding(.top, 2)
-
             UpdateCheckSection(updater: controller.updater, language: lang) {
                 scheduleResize(animated: true)
             }
 
-            Divider()
-                .frame(width: 280)
-                .padding(.vertical, 4)
-
-            Text(
-                L10n.t(
-                    "窗口信息来自辅助功能接口和 WindowServer 元数据，不采集屏幕图像。\n不后台联网或收集遥测，仅在点击“检查更新”时查询 GitHub Releases。\nmacOS 26+ 使用原生玻璃材质，macOS 15 使用系统磨砂兼容层。",
-                    "Reads Accessibility and WindowServer metadata without capturing the screen.\nNo background requests or telemetry; GitHub Releases is queried only when checking for updates.\nUses native glass on macOS 26+ and system vibrancy on macOS 15.",
-                    lang
-                )
-            )
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .lineSpacing(3)
+            HStack(spacing: 16) {
+                Link("GitHub", destination: ProjectLinks.home)
+                    .accessibilityIdentifier("project-home")
+                Link(L10n.t("更新说明", "Release Notes", lang), destination: ProjectLinks.releases)
+                Button(L10n.t("隐私与许可", "Privacy & License", lang)) { showPrivacy.toggle() }
+                    .buttonStyle(.link)
+                    .popover(isPresented: $showPrivacy) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(L10n.t("通过辅助功能和 WindowServer 元数据读取窗口信息，不截屏，不收集遥测数据。仅在手动检查更新时查询 GitHub。",
+                                        "DockWink reads Accessibility and WindowServer metadata. It takes no screenshots, collects no telemetry and contacts GitHub only when you check for updates.", lang))
+                            Text(L10n.t("本机诊断日志默认关闭，不记录窗口标题、文档路径或内容。",
+                                        "Optional local logs omit window titles, document paths and contents.", lang))
+                            Link("MIT License", destination: ProjectLinks.home.appendingPathComponent("blob/main/LICENSE"))
+                        }
+                        .font(.callout)
+                        .frame(width: 290)
+                        .padding()
+                    }
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
     }
 
     private var statusColor: Color {
-        if !controller.preferences.enabled || !controller.preferences.needsDock { return .secondary }
+        if !controller.preferences.needsAnyService { return .secondary }
         if !controller.trusted { return .orange }
-        if controller.preferences.windowSelectionEnabled && !controller.intercepting { return .red }
+        if controller.hasInputError { return .red }
         return .green
     }
 }

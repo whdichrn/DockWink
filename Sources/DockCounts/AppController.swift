@@ -20,25 +20,20 @@ final class AppController: NSObject, ObservableObject {
                 L10n.currentLanguage = preferences.language
                 settingsWindow?.title = L10n.t("DockWink 设置", "DockWink Settings", preferences.language)
             }
-            if !preferences.enabled || !preferences.windowSelectionEnabled {
-                picker.dismiss(notify: false)
-                menuOpen = false
-                clicks.dismissOnlyRect = nil
-                clicks.stop()
-                intercepting = false
-            }
-            if !preferences.needsCmdTabEnhancer {
-                switchEnhancer.stop()
-            }
-            if oldValue.triggerMode != preferences.triggerMode
-                || oldValue.minimizeActiveSingleWindow != preferences.minimizeActiveSingleWindow {
-                picker.dismiss(notify: false)
-                menuOpen = false
-                clicks.dismissOnlyRect = nil
-            }
-            if oldValue.secondClickRunsNativeAction != preferences.secondClickRunsNativeAction,
-               preferences.secondClickRunsNativeAction {
-                clicks.dismissOnlyRect = nil
+            switch menuSource {
+            case .dock:
+                if !preferences.needsDockClick || !preferences.dockClickShowsWindowMenu
+                    || oldValue.triggerMode != preferences.triggerMode
+                    || oldValue.minimizeActiveSingleWindow != preferences.minimizeActiveSingleWindow
+                    || oldValue.secondClickRunsNativeAction != preferences.secondClickRunsNativeAction {
+                    dismissWindowMenu()
+                }
+            case .cmdTab:
+                if !preferences.needsCmdTabEnhancer || !preferences.cmdTabRestoreMinimized
+                    || preferences.cmdTabMultiMinimizedBehavior != .showWindowMenu {
+                    dismissWindowMenu()
+                }
+            case nil: break
             }
             if oldValue.appAppearanceMode != preferences.appAppearanceMode
                 || oldValue.windowMenuAppearanceMode != preferences.windowMenuAppearanceMode {
@@ -47,9 +42,8 @@ final class AppController: NSObject, ObservableObject {
             renderCurrentState()
             if oldValue.enabled != preferences.enabled
                 || oldValue.badgesEnabled != preferences.badgesEnabled
-                || oldValue.windowSelectionEnabled != preferences.windowSelectionEnabled
-                || oldValue.cmdTabRestoreMinimized != preferences.cmdTabRestoreMinimized
-                || oldValue.cmdTabReopenEmptyApp != preferences.cmdTabReopenEmptyApp
+                || oldValue.needsDockClick != preferences.needsDockClick
+                || oldValue.needsCmdTabEnhancer != preferences.needsCmdTabEnhancer
                 || oldValue.language != preferences.language {
                 refresh(force: true)
             }
@@ -59,7 +53,11 @@ final class AppController: NSObject, ObservableObject {
     @Published var settingsTab: SettingsTab = .general
     @Published var trusted = false
     @Published var minimizeToApplication = false
-    @Published var intercepting = false
+    @Published private(set) var intercepting = false
+    @Published private(set) var cmdTabReady = false
+    var hasInputError: Bool {
+        trusted && ((preferences.needsDockClick && !intercepting) || (preferences.needsCmdTabEnhancer && !cmdTabReady))
+    }
     @Published private(set) var badgeWindowScopesAvailable = true
     @Published var message = "正在检查权限…"
 
@@ -94,8 +92,17 @@ final class AppController: NSObject, ObservableObject {
     private var nextApplicationsPoll = Date.distantPast
     private var settingsWindow: NSWindow?
     private var settingsHostingView: NSHostingView<SettingsView>?
-    private let picker = WindowPickerController()
-    private var menuOpen = false
+    private let windowMenu = WindowMenuController()
+    private enum MenuSource { case dock, cmdTab }
+    private var menuSource: MenuSource?
+    private var menuOpen: Bool { menuSource != nil }
+
+    private func dismissWindowMenu() {
+        windowMenu.dismiss(notify: false)
+        menuSource = nil
+        clicks.dismissOnlyRect = nil
+    }
+
     private var dockDefaults: UserDefaults? { UserDefaults(suiteName: "com.apple.dock") }
 
     init(store: PreferencesStore = PreferencesStore(), login: LoginItemController = LoginItemController()) {
@@ -115,10 +122,10 @@ final class AppController: NSObject, ObservableObject {
             return self.preferences.clickAction(windows: windows, isAppActive: isActive) != .passThrough
         }
         clicks.onClick = { [weak self] entry, point in self?.showWindows(entry, at: point) }
-        clicks.onPointerDown = { [weak self] point in self?.picker.dismissIfOutside(at: point) }
-        clicks.onDismissOnlyClick = { [weak self] in self?.picker.dismiss() }
-        picker.onDismiss = { [weak self] in
-            self?.menuOpen = false
+        clicks.onPointerDown = { [weak self] point in self?.windowMenu.dismissIfOutside(at: point) }
+        clicks.onDismissOnlyClick = { [weak self] in self?.windowMenu.dismiss() }
+        windowMenu.onDismiss = { [weak self] in
+            self?.menuSource = nil
             self?.clicks.dismissOnlyRect = nil
             self?.refresh(force: true)
         }
@@ -221,6 +228,10 @@ final class AppController: NSObject, ObservableObject {
         let proxy: CGEventTapProxy? = nil
         let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left)!
         let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left)!
+        // Simulate a plain click even if a modifier is down on the test desktop.
+        down.flags = []
+        up.flags = []
+        FileHandle.standardError.write(Data("SMOKE: trusted=\(trusted) hit=\(clicks.hitTest(point, [entry]) != nil) intercept=\(clicks.shouldIntercept(entry))\n".utf8))
         let consumedDown = clicks.handle(proxy, .leftMouseDown, down) == nil
         let consumedUp = clicks.handle(proxy, .leftMouseUp, up) == nil
         FileHandle.standardError.write(Data("SMOKE: consumed down=\(consumedDown) up=\(consumedUp)\n".utf8))
@@ -236,9 +247,7 @@ final class AppController: NSObject, ObservableObject {
         servicesActive = false
         events.stop()
         switchEnhancer.stop()
-        picker.dismiss(notify: false)
-        menuOpen = false
-        clicks.dismissOnlyRect = nil
+        dismissWindowMenu()
         clicks.stop()
         badges.reset()
     }
@@ -263,6 +272,7 @@ final class AppController: NSObject, ObservableObject {
 
         let lang = preferences.language
         guard preferences.needsAnyService && trusted else {
+            if menuOpen { dismissWindowMenu() }
             events.stop()
             switchEnhancer.stop()
             deactivateDockTrackingIfNeeded()
@@ -277,16 +287,16 @@ final class AppController: NSObject, ObservableObject {
             return
         }
 
-        if preferences.needsCmdTabEnhancer {
-            _ = switchEnhancer.start()
-        } else {
-            switchEnhancer.stop()
-        }
+        let running = L10n.t("运行中", "Running", lang)
+        let ready = !preferences.needsCmdTabEnhancer || switchEnhancer.start()
+        if cmdTabReady != ready { cmdTabReady = ready }
+        if !preferences.needsCmdTabEnhancer { switchEnhancer.stop() }
+        let serviceStatus = cmdTabReady ? running : L10n.t("无法监听 ⌘Tab，请重新启动", "Unable to monitor ⌘Tab. Please relaunch.", lang)
 
         guard preferences.needsDock else {
             events.stop()
             deactivateDockTrackingIfNeeded()
-            setMessage(L10n.t("运行中 · 仅 ⌘Tab 增强", "Running · ⌘Tab only", lang))
+            setMessage(serviceStatus)
             rescheduleTimer(interval: 1.0)
             return
         }
@@ -297,21 +307,17 @@ final class AppController: NSObject, ObservableObject {
         }
         if checkPermissions { events.reconnect() }
 
-        if preferences.windowSelectionEnabled {
+        if preferences.needsDockClick {
             if !intercepting && (checkPermissions || force) { intercepting = clicks.start() }
         } else if intercepting {
             clicks.stop()
             intercepting = false
         }
 
-        var parts: [String] = []
-        if preferences.badgesEnabled { parts.append(L10n.t("角标", "Badges", lang)) }
-        if preferences.windowSelectionEnabled { parts.append(L10n.t("点按选窗", "Click Picker", lang)) }
-        if preferences.needsCmdTabEnhancer { parts.append("⌘Tab") }
         setMessage(
-            preferences.windowSelectionEnabled && !intercepting
-                ? L10n.t("无法接管点按，请在授权后重新启动", "Unable to intercept clicks; relaunch after granting permission", lang)
-                : L10n.t("运行中 · ", "Running · ", lang) + parts.joined(separator: " / ")
+            preferences.needsDockClick && !intercepting
+                ? L10n.t("无法接管 Dock 点按，请授权后重新启动", "Dock Click unavailable. Grant access and relaunch.", lang)
+                : serviceStatus
         )
 
         let token = generation
@@ -451,7 +457,7 @@ final class AppController: NSObject, ObservableObject {
     private func renderCurrentState(newInventory: Set<pid_t> = []) {
         let active = servicesActive && preferences.needsDock && trusted
         clicks.dockPID = dockPID
-        clicks.entries = active && preferences.windowSelectionEnabled && !menuOpen && visibility.isVisible ? dockEntries : []
+        clicks.entries = active && preferences.needsDockClick && !menuOpen && visibility.isVisible ? dockEntries : []
         if active && preferences.badgesEnabled {
             let now = Date()
             badges.update(
@@ -483,7 +489,7 @@ final class AppController: NSObject, ObservableObject {
         // Keep NSApp on the system appearance. A nil panel appearance inherits
         // from NSApp, so forcing a global mode would also recolor System panels.
         settingsWindow?.appearance = preferences.appAppearanceMode.nsAppearance
-        picker.appearanceMode = preferences.windowMenuAppearanceMode
+        windowMenu.appearanceMode = preferences.windowMenuAppearanceMode
     }
 
     func showAbout() { showSettings(tab: .about) }
@@ -550,7 +556,7 @@ final class AppController: NSObject, ObservableObject {
     }
 
     func showWindows(_ entry: DockEntry, at point: CGPoint) {
-        guard !menuOpen, preferences.enabled, preferences.windowSelectionEnabled else { return }
+        guard !menuOpen, preferences.needsDockClick else { return }
         let fresh = entry.pids.compactMap { AX.windows(pid: $0) }.flatMap { $0 }
         let windows = !fresh.isEmpty ? fresh : (entry.windows ?? [])
         guard !windows.isEmpty else { return }
@@ -573,11 +579,11 @@ final class AppController: NSObject, ObservableObject {
             _ = WindowActivator.activate(pid: entry.pid, window: windows[0])
             refresh(force: true)
             return
-        case .openPicker:
+        case .showWindowMenu:
             break
         }
 
-        presentPicker(
+        presentWindowMenu(
             name: entry.name,
             appURL: entry.url,
             pids: entry.pids,
@@ -592,13 +598,15 @@ final class AppController: NSObject, ObservableObject {
         generation += 1
         inventoryRevision += 1
         servicesActive = false
-        picker.dismiss(notify: false)
-        menuOpen = false
-        clicks.dismissOnlyRect = nil
+        if menuSource == .dock { dismissWindowMenu() }
         badges.hide()
         clicks.stop()
         intercepting = false
         dockEntries = []
+        dockPID = nil
+        applications.removeAll()
+        runningPIDs.removeAll()
+        nextApplicationsPoll = .distantPast
         windowCache.reset()
         badgeHistory = BadgeHistory()
         badgeScopeSnapshot = nil
@@ -635,7 +643,7 @@ final class AppController: NSObject, ObservableObject {
                 guard let self,
                       self.trusted,
                       !self.menuOpen,
-                      self.preferences.enabled,
+                      self.preferences.needsCmdTabEnhancer,
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else {
                     return
                 }
@@ -657,8 +665,8 @@ final class AppController: NSObject, ObservableObject {
                     self.inventoryRevision += 1
                     self.nextInventoryPoll = .distantPast
                     self.refresh(force: true)
-                case .showPicker(let minimizedWindows):
-                    self.presentPicker(
+                case .showWindowMenu(let minimizedWindows):
+                    self.presentWindowMenu(
                         name: appName,
                         appURL: bundleURL,
                         pids: pids,
@@ -671,9 +679,11 @@ final class AppController: NSObject, ObservableObject {
                     DiagnosticLog.shared.record("cmdTab.reopen pid=\(targetPID)")
                     if app.isHidden { app.unhide() }
                     self.inventoryWorker.async {
+                        guard DispatchQueue.main.sync(execute: { self.canReopenAfterSwitch(targetPID) }) else { return }
                         let pressed = AX.pressDockItem(for: bundleURL, dockPID: knownDockPID)
                         if !pressed {
                             DispatchQueue.main.async {
+                                guard self.canReopenAfterSwitch(targetPID) else { return }
                                 let config = NSWorkspace.OpenConfiguration()
                                 config.activates = true
                                 NSWorkspace.shared.openApplication(at: bundleURL, configuration: config)
@@ -685,7 +695,12 @@ final class AppController: NSObject, ObservableObject {
         }
     }
 
-    private func presentPicker(
+    private func canReopenAfterSwitch(_ pid: pid_t) -> Bool {
+        trusted && preferences.needsCmdTabEnhancer && preferences.cmdTabReopenEmptyApp
+            && !menuOpen && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+    }
+
+    private func presentWindowMenu(
         name: String,
         appURL: URL?,
         pids: [pid_t],
@@ -696,9 +711,9 @@ final class AppController: NSObject, ObservableObject {
         let fallbackPID = pids.first ?? 0
         clicks.entries = []
         clicks.dismissOnlyRect = (!preferences.secondClickRunsNativeAction) ? anchorIcon : nil
-        menuOpen = true
+        menuSource = anchorIcon == nil ? .cmdTab : .dock
 
-        picker.onChoose = { [weak self] window in
+        windowMenu.onChoose = { [weak self] window in
             guard let self else { return }
             let targetPID = window.pid != 0 ? window.pid : fallbackPID
             if WindowActivator.activate(pid: targetPID, window: window) {
@@ -714,7 +729,7 @@ final class AppController: NSObject, ObservableObject {
             self.nextInventoryPoll = .distantPast
         }
 
-        picker.onActivateAll = { [weak self] allWindows in
+        windowMenu.onActivateAll = { [weak self] allWindows in
             guard let self else { return }
             WindowActivator.activateAll(pid: fallbackPID, windows: allWindows)
             // Refresh from AX instead of assuming every restore succeeded.
@@ -722,7 +737,7 @@ final class AppController: NSObject, ObservableObject {
             self.nextInventoryPoll = .distantPast
         }
 
-        picker.onMinimizeAll = { [weak self] targets in
+        windowMenu.onMinimizeAll = { [weak self] targets in
             guard let self else { return }
             self.inventoryWorker.async {
                 let minimized = targets.filter { WindowActivator.minimize(window: $0) }.count
@@ -735,7 +750,7 @@ final class AppController: NSObject, ObservableObject {
             }
         }
 
-        picker.onToggleMinimize = { [weak self] window in
+        windowMenu.onToggleMinimize = { [weak self] window in
             guard let self else { return false }
             let targetPID = window.pid != 0 ? window.pid : fallbackPID
             let changed = WindowActivator.toggleMinimize(pid: targetPID, window: window)
@@ -745,7 +760,7 @@ final class AppController: NSObject, ObservableObject {
             return changed
         }
 
-        picker.onCloseWindow = { [weak self] window, batch, completion in
+        windowMenu.onCloseWindow = { [weak self] window, batch, completion in
             guard let self else { return }
             let pid = window.pid != 0 ? window.pid : fallbackPID
             let finish: (WindowActivator.CloseResult) -> Void = { [weak self] result in
@@ -775,9 +790,9 @@ final class AppController: NSObject, ObservableObject {
         }
 
         if let anchorIcon, let point {
-            picker.present(name: name, appURL: appURL, windows: windows, icon: anchorIcon, at: point)
+            windowMenu.present(name: name, appURL: appURL, windows: windows, icon: anchorIcon, at: point)
         } else {
-            picker.presentCentered(name: name, appURL: appURL, windows: windows)
+            windowMenu.presentCentered(name: name, appURL: appURL, windows: windows)
         }
     }
 }

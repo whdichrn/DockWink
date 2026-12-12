@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable {
-    case general, enhancement, appearance, about
+    case general, dock, cmdTab, appearance, about
 }
 
 enum WindowTriggerMode: String, Codable, CaseIterable, Identifiable {
@@ -11,29 +11,11 @@ enum WindowTriggerMode: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var title: String { title(in: L10n.currentLanguage) }
-    var summary: String { summary(in: L10n.currentLanguage) }
 
     func title(in language: AppLanguage) -> String {
         switch self {
-        case .multipleWindows: return L10n.t("仅多窗口", "Multiple", language)
-        case .anyWindow: return L10n.t("含单窗口", "Any Window", language)
-        }
-    }
-
-    func summary(in language: AppLanguage) -> String {
-        switch self {
-        case .multipleWindows:
-            return L10n.t(
-                "仅在应用有多个窗口时弹出选择菜单，单窗口保留系统原样切回或恢复。",
-                "Show the window menu only when an app has multiple windows; single windows keep native Dock behavior.",
-                language
-            )
-        case .anyWindow:
-            return L10n.t(
-                "只要应用存在窗口，点按即弹出选择菜单。",
-                "Show the window menu whenever an app has at least one window.",
-                language
-            )
+        case .multipleWindows: return L10n.t("多个窗口", "Multiple Windows", language)
+        case .anyWindow: return L10n.t("任意窗口", "Any Window", language)
         }
     }
 }
@@ -221,12 +203,12 @@ struct BadgeAppearance: Codable, Equatable {
 
 enum DockClickAction: Equatable {
     case passThrough
-    case openPicker
+    case showWindowMenu
     case minimizeSingleWindow
 }
 
 enum CmdTabMultiMinimizedBehavior: String, Codable, CaseIterable, Identifiable {
-    case showPicker
+    case showWindowMenu = "showPicker" // Persisted by earlier releases.
     case restoreRecent
 
     var id: String { rawValue }
@@ -234,8 +216,8 @@ enum CmdTabMultiMinimizedBehavior: String, Codable, CaseIterable, Identifiable {
 
     func title(in language: AppLanguage) -> String {
         switch self {
-        case .showPicker: return L10n.t("弹出窗口菜单", "Window Menu", language)
-        case .restoreRecent: return L10n.t("恢复最近窗口", "Restore Recent", language)
+        case .showWindowMenu: return language.showWindowMenu
+        case .restoreRecent: return L10n.t("恢复最近的窗口", "Restore Recent Window", language)
         }
     }
 }
@@ -252,13 +234,24 @@ enum BadgeWindowScope: String, Codable, CaseIterable, Identifiable {
         case .allWindows: return L10n.t("所有窗口", "All Windows", language)
         }
     }
+
+    func summary(in language: AppLanguage) -> String {
+        switch self {
+        case .currentDesktop:
+            return L10n.t("仅统计 Dock 所在显示器的当前桌面。", "Counts the active desktop on the display containing the Dock.", language)
+        case .currentDisplay:
+            return L10n.t("统计 Dock 所在显示器的所有桌面。", "Includes all desktops on the display containing the Dock.", language)
+        case .allWindows:
+            return L10n.t("统计所有显示器和桌面上的窗口。", "Includes windows across all displays and desktops.", language)
+        }
+    }
 }
 
 enum CmdTabAction: Equatable {
     case none
     case restoreSingle(WindowRecord)
     case restoreFirst(WindowRecord)
-    case showPicker([WindowRecord])
+    case showWindowMenu([WindowRecord])
     case reopenApp
 }
 
@@ -268,12 +261,14 @@ struct AppPreferences: Codable, Equatable {
     var badgesEnabled = true
     var badgeVisibility: BadgeVisibilityMode = .auto
     var badgeWindowScope: BadgeWindowScope = .allWindows
-    var windowSelectionEnabled = true
+    var dockClickEnabled = true
+    var dockClickShowsWindowMenu = true
     var triggerMode: WindowTriggerMode = .multipleWindows
     var minimizeActiveSingleWindow = true
     var secondClickRunsNativeAction = true
+    var cmdTabEnabled = true
     var cmdTabRestoreMinimized = true
-    var cmdTabMultiMinimizedBehavior: CmdTabMultiMinimizedBehavior = .showPicker
+    var cmdTabMultiMinimizedBehavior: CmdTabMultiMinimizedBehavior = .showWindowMenu
     var cmdTabReopenEmptyApp = true
     // Keep the original app key so 0.6.x can still read preferences on rollback.
     var appAppearanceMode: AppAppearanceMode = .system
@@ -285,7 +280,10 @@ struct AppPreferences: Codable, Equatable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, diagnosticsEnabled, badgesEnabled, badgeVisibility, badgeWindowScope, windowSelectionEnabled, triggerMode, minimizeActiveSingleWindow
+        case enabled, diagnosticsEnabled, badgesEnabled, badgeVisibility, badgeWindowScope
+        case dockClickEnabled = "windowSelectionEnabled"
+        case dockClickShowsWindowMenu, triggerMode, minimizeActiveSingleWindow
+        case cmdTabEnabled
         case secondClickRunsNativeAction
         case cmdTabRestoreMinimized, cmdTabMultiMinimizedBehavior, cmdTabReopenEmptyApp, language, appearance
         case appAppearanceMode = "appearanceMode"
@@ -301,7 +299,8 @@ struct AppPreferences: Codable, Equatable {
         badgesEnabled = try c.decodeIfPresent(Bool.self, forKey: .badgesEnabled) ?? badgesEnabled
         badgeVisibility = try c.decodeIfPresent(BadgeVisibilityMode.self, forKey: .badgeVisibility) ?? badgeVisibility
         badgeWindowScope = (try? c.decodeIfPresent(BadgeWindowScope.self, forKey: .badgeWindowScope)) ?? badgeWindowScope
-        windowSelectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .windowSelectionEnabled) ?? windowSelectionEnabled
+        dockClickEnabled = try c.decodeIfPresent(Bool.self, forKey: .dockClickEnabled) ?? dockClickEnabled
+        dockClickShowsWindowMenu = try c.decodeIfPresent(Bool.self, forKey: .dockClickShowsWindowMenu) ?? true
         if let decodedMode = try c.decodeIfPresent(WindowTriggerMode.self, forKey: .triggerMode) {
             triggerMode = decodedMode
         } else if let legacySingle = try c.decodeIfPresent(Bool.self, forKey: .selectSingleWindow) {
@@ -312,6 +311,14 @@ struct AppPreferences: Codable, Equatable {
         cmdTabRestoreMinimized = try c.decodeIfPresent(Bool.self, forKey: .cmdTabRestoreMinimized) ?? cmdTabRestoreMinimized
         cmdTabMultiMinimizedBehavior = try c.decodeIfPresent(CmdTabMultiMinimizedBehavior.self, forKey: .cmdTabMultiMinimizedBehavior) ?? cmdTabMultiMinimizedBehavior
         cmdTabReopenEmptyApp = try c.decodeIfPresent(Bool.self, forKey: .cmdTabReopenEmptyApp) ?? cmdTabReopenEmptyApp
+        if let master = try c.decodeIfPresent(Bool.self, forKey: .cmdTabEnabled) {
+            cmdTabEnabled = master
+        } else if !cmdTabRestoreMinimized && !cmdTabReopenEmptyApp {
+            // Older versions turned both actions off to pause the whole feature.
+            cmdTabEnabled = false
+            cmdTabRestoreMinimized = true
+            cmdTabReopenEmptyApp = true
+        }
         appAppearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .appAppearanceMode) ?? .system
         windowMenuAppearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .windowMenuAppearanceMode) ?? appAppearanceMode
         badgeAppearanceMode = try c.decodeIfPresent(AppAppearanceMode.self, forKey: .badgeAppearanceMode) ?? appAppearanceMode
@@ -326,7 +333,9 @@ struct AppPreferences: Codable, Equatable {
         try c.encode(badgesEnabled, forKey: .badgesEnabled)
         try c.encode(badgeVisibility, forKey: .badgeVisibility)
         try c.encode(badgeWindowScope, forKey: .badgeWindowScope)
-        try c.encode(windowSelectionEnabled, forKey: .windowSelectionEnabled)
+        try c.encode(dockClickEnabled, forKey: .dockClickEnabled)
+        try c.encode(dockClickShowsWindowMenu, forKey: .dockClickShowsWindowMenu)
+        try c.encode(cmdTabEnabled, forKey: .cmdTabEnabled)
         try c.encode(triggerMode, forKey: .triggerMode)
         try c.encode(minimizeActiveSingleWindow, forKey: .minimizeActiveSingleWindow)
         try c.encode(secondClickRunsNativeAction, forKey: .secondClickRunsNativeAction)
@@ -340,20 +349,17 @@ struct AppPreferences: Codable, Equatable {
         try c.encode(appearance.normalized(), forKey: .appearance)
     }
 
-    var needsDock: Bool { enabled && (badgesEnabled || windowSelectionEnabled) }
-    var needsCmdTabEnhancer: Bool { enabled && (cmdTabRestoreMinimized || cmdTabReopenEmptyApp) }
+    var needsDockClick: Bool { enabled && dockClickEnabled && (dockClickShowsWindowMenu || minimizeActiveSingleWindow) }
+    var needsDock: Bool { (enabled && badgesEnabled) || needsDockClick }
+    var needsCmdTabEnhancer: Bool { enabled && cmdTabEnabled && (cmdTabRestoreMinimized || cmdTabReopenEmptyApp) }
     var needsAnyService: Bool { needsDock || needsCmdTabEnhancer }
 
-    func selectsWindow(total: Int) -> Bool {
-        enabled && windowSelectionEnabled && (triggerMode == .anyWindow ? total > 0 : total > 1)
-    }
-
-    func selectsWindow(counts: WindowCounts) -> Bool {
-        selectsWindow(total: counts.total)
+    func showsDockWindowMenu(total: Int) -> Bool {
+        enabled && dockClickEnabled && dockClickShowsWindowMenu && (triggerMode == .anyWindow ? total > 0 : total > 1)
     }
 
     func clickAction(windows: [WindowRecord], isAppActive: Bool) -> DockClickAction {
-        guard enabled, windowSelectionEnabled, !windows.isEmpty else { return .passThrough }
+        guard needsDockClick, !windows.isEmpty else { return .passThrough }
         if minimizeActiveSingleWindow,
            isAppActive,
            windows.count == 1,
@@ -363,7 +369,7 @@ struct AppPreferences: Codable, Equatable {
            single.canMinimize {
             return .minimizeSingleWindow
         }
-        return selectsWindow(total: windows.count) ? .openPicker : .passThrough
+        return showsDockWindowMenu(total: windows.count) ? .showWindowMenu : .passThrough
     }
 
     func cmdTabAction(
@@ -372,7 +378,7 @@ struct AppPreferences: Codable, Equatable {
         spaceChangedRecently: Bool,
         isRegularApp: Bool
     ) -> CmdTabAction {
-        guard enabled, isRegularApp, onScreenWindowCount == 0, !spaceChangedRecently else { return .none }
+        guard needsCmdTabEnhancer, isRegularApp, onScreenWindowCount == 0, !spaceChangedRecently else { return .none }
         if !windows.isEmpty {
             guard cmdTabRestoreMinimized,
                   windows.allSatisfy(\.minimized) else {
@@ -382,7 +388,7 @@ struct AppPreferences: Codable, Equatable {
                 return .restoreSingle(windows[0])
             }
             switch cmdTabMultiMinimizedBehavior {
-            case .showPicker: return .showPicker(windows)
+            case .showWindowMenu: return .showWindowMenu(windows)
             case .restoreRecent: return .restoreFirst(windows[0])
             }
         }

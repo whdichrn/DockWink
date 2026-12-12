@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-final class WindowPickerState: ObservableObject {
+final class WindowMenuState: ObservableObject {
     @Published var windows: [WindowRecord]
     @Published var selectedIndex: Int?
     @Published private(set) var closing = Set<AXUIElement>()
@@ -118,7 +118,7 @@ final class WindowPickerState: ObservableObject {
     }
 }
 
-enum PickerPlacement {
+enum WindowMenuPlacement {
     static func frame(icon: CGRect, point: CGPoint, size: CGSize, visible: CGRect, edge: String) -> CGRect {
         let width = min(size.width, max(1, visible.width - 8))
         let height = min(size.height, max(1, visible.height - 8))
@@ -135,7 +135,7 @@ enum PickerPlacement {
     }
 }
 
-enum WindowPickerMetrics {
+enum WindowMenuMetrics {
     static let rowHeight: CGFloat = 28
     static let headerHeight: CGFloat = 30
     static let outerInset: CGFloat = 4
@@ -165,7 +165,7 @@ enum WindowPickerMetrics {
     }
 }
 
-private struct PickerSurfaceBackground: NSViewRepresentable {
+private struct WindowMenuSurfaceBackground: NSViewRepresentable {
     var cornerRadius: CGFloat = 10
     var inWindowBackdrop = false
 
@@ -191,7 +191,11 @@ private struct PickerSurfaceBackground: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func updateNSView(_ view: NSView, context: Context) {
+        if inWindowBackdrop {
+            view.appearance = NSAppearance(named: context.environment.colorScheme == .dark ? .darkAqua : .aqua)
+        }
+    }
 }
 
 private struct SelectionMaterial: NSViewRepresentable {
@@ -210,10 +214,10 @@ private struct SelectionMaterial: NSViewRepresentable {
     func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
-struct WindowPickerView: View {
+struct WindowMenuView: View {
     let name: String
     let appIcon: NSImage?
-    @ObservedObject var state: WindowPickerState
+    @ObservedObject var state: WindowMenuState
     var inWindowBackdrop = false
     let choose: (WindowRecord) -> Void
     let activateAll: ([WindowRecord]) -> Void
@@ -231,7 +235,7 @@ struct WindowPickerView: View {
     init(
         name: String,
         appIcon: NSImage?,
-        state: WindowPickerState,
+        state: WindowMenuState,
         inWindowBackdrop: Bool = false,
         initialHoveredIndex: Int? = nil,
         choose: @escaping (WindowRecord) -> Void,
@@ -260,7 +264,7 @@ struct WindowPickerView: View {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(hoveredAction == id ? (destructive ? Color.red : Color.primary) : Color.secondary)
-                .frame(width: WindowPickerMetrics.actionSide, height: WindowPickerMetrics.actionSide)
+                .frame(width: WindowMenuMetrics.actionSide, height: WindowMenuMetrics.actionSide)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(hoveredAction == id ? 0.09 : 0)))
                 .contentShape(Rectangle())
         }
@@ -275,7 +279,7 @@ struct WindowPickerView: View {
     }
 
     private var header: some View {
-        HStack(spacing: WindowPickerMetrics.headerSpacing) {
+        HStack(spacing: WindowMenuMetrics.headerSpacing) {
             if state.confirmingCloseAll {
                 Text(L10n.t("关闭全部 \(state.windows.count) 个窗口？", "Close all \(state.windows.count) windows?"))
                     .font(.system(size: 12, weight: .medium))
@@ -290,10 +294,10 @@ struct WindowPickerView: View {
             } else {
                 if let appIcon {
                     Image(nsImage: appIcon).resizable()
-                        .frame(width: WindowPickerMetrics.iconSide, height: WindowPickerMetrics.iconSide)
+                        .frame(width: WindowMenuMetrics.iconSide, height: WindowMenuMetrics.iconSide)
                 }
                 Text(name)
-                    .font(Font(WindowPickerMetrics.titleFont))
+                    .font(Font(WindowMenuMetrics.titleFont))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(name)
@@ -302,7 +306,7 @@ struct WindowPickerView: View {
                     ProgressView().controlSize(.small)
                     Text(L10n.t("正在关闭…", "Closing…")).foregroundStyle(.secondary)
                 } else {
-                    HStack(spacing: WindowPickerMetrics.actionSpacing) {
+                    HStack(spacing: WindowMenuMetrics.actionSpacing) {
                         headerButton("picker-activate-all", symbol: "macwindow.on.rectangle", title: L10n.t("展示全部", "Show All")) {
                             activateAll(state.windows)
                         }
@@ -311,7 +315,7 @@ struct WindowPickerView: View {
                         }
                         .disabled(state.minimizable.isEmpty)
                         headerButton("picker-close-all", symbol: "xmark.circle", title: L10n.t("全部关闭…", "Close All…"), destructive: true) {
-                            state.confirmingCloseAll = true
+                            if !inWindowBackdrop { state.confirmingCloseAll = true }
                         }
                     }
                     .disabled(!state.closing.isEmpty || state.windows.isEmpty)
@@ -321,8 +325,8 @@ struct WindowPickerView: View {
             }
         }
         .controlSize(.small)
-        .padding(.horizontal, WindowPickerMetrics.headerInset)
-        .frame(height: WindowPickerMetrics.headerHeight)
+        .padding(.horizontal, WindowMenuMetrics.headerInset)
+        .frame(height: WindowMenuMetrics.headerHeight)
         .contentShape(Rectangle())
         .onHover { headerHovered = $0 }
         .accessibilityElement(children: .contain)
@@ -360,8 +364,8 @@ struct WindowPickerView: View {
                 }
             }
         }
-        .padding(WindowPickerMetrics.outerInset)
-        .background(PickerSurfaceBackground(cornerRadius: 10, inWindowBackdrop: inWindowBackdrop))
+        .padding(WindowMenuMetrics.outerInset)
+        .background(WindowMenuSurfaceBackground(cornerRadius: 10, inWindowBackdrop: inWindowBackdrop))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -435,7 +439,7 @@ struct WindowPickerView: View {
             }
         }
         .padding(.horizontal, 8)
-        .frame(height: WindowPickerMetrics.rowHeight)
+        .frame(height: WindowMenuMetrics.rowHeight)
         .background {
             if selected {
                 SelectionMaterial(cornerRadius: 6)
@@ -467,12 +471,12 @@ struct WindowPickerView: View {
     }
 }
 
-private final class PickerPanel: NSPanel {
+private final class WindowMenuPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
 
-final class WindowPickerController: NSObject, NSWindowDelegate {
+final class WindowMenuController: NSObject, NSWindowDelegate {
     var onChoose: ((WindowRecord) -> Void)?
     var onActivateAll: (([WindowRecord]) -> Void)?
     var onMinimizeAll: (([WindowRecord]) -> Void)?
@@ -486,8 +490,8 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
         }
     }
 
-    private var panel: PickerPanel?
-    private var state: WindowPickerState?
+    private var panel: WindowMenuPanel?
+    private var state: WindowMenuState?
     private var localMonitor: Any?
     private var globalMonitor: Any?
 
@@ -501,10 +505,10 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
             return
         }
 
-        let state = WindowPickerState(windows: windows)
-        let size = WindowPickerMetrics.size(name: name, windows: state.windows, scale: screen.backingScaleFactor)
+        let state = WindowMenuState(windows: windows)
+        let size = WindowMenuMetrics.size(name: name, windows: state.windows, scale: screen.backingScaleFactor)
         let edge = UserDefaults(suiteName: "com.apple.dock")?.string(forKey: "orientation") ?? "bottom"
-        let frame = PickerPlacement.frame(icon: iconRect, point: anchor, size: size, visible: screen.visibleFrame, edge: edge)
+        let frame = WindowMenuPlacement.frame(icon: iconRect, point: anchor, size: size, visible: screen.visibleFrame, edge: edge)
         present(name: name, appURL: appURL, state: state, frame: frame)
     }
 
@@ -515,8 +519,8 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
             onDismiss?()
             return
         }
-        let state = WindowPickerState(windows: windows)
-        let size = WindowPickerMetrics.size(name: name, windows: state.windows, scale: screen.backingScaleFactor)
+        let state = WindowMenuState(windows: windows)
+        let size = WindowMenuMetrics.size(name: name, windows: state.windows, scale: screen.backingScaleFactor)
         let visible = screen.visibleFrame
         let width = min(size.width, max(1, visible.width - 16))
         let height = min(size.height, max(1, visible.height - 16))
@@ -528,8 +532,8 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
         present(name: name, appURL: appURL, state: state, frame: frame)
     }
 
-    private func present(name: String, appURL: URL?, state: WindowPickerState, frame: CGRect) {
-        let panel = PickerPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private func present(name: String, appURL: URL?, state: WindowMenuState, frame: CGRect) {
+        let panel = WindowMenuPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = name
         panel.setAccessibilityIdentifier("io.github.whdichrn.DockCounts.window-picker")
         panel.setAccessibilityRole(.window)
@@ -547,7 +551,7 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
         panel.collectionBehavior = [.transient, .moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
 
         let appIcon = appURL.map { NSWorkspace.shared.icon(forFile: $0.path) }
-        let rootView = WindowPickerView(
+        let rootView = WindowMenuView(
             name: name,
             appIcon: appIcon,
             state: state,
@@ -636,7 +640,7 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
     }
 
-    private func close(_ window: WindowRecord, in state: WindowPickerState) {
+    private func close(_ window: WindowRecord, in state: WindowMenuState) {
         guard self.state === state, let callback = onCloseWindow, state.beginClose(window) else { return }
         callback(window, state.closingAll) { [weak self, weak state] result in
             guard let self, let state, self.state === state else { return }

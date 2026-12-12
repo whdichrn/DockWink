@@ -16,19 +16,19 @@ final class PreferencesTests: XCTestCase {
         XCTAssertTrue(preferences.badgesEnabled)
         XCTAssertEqual(preferences.badgeVisibility, .auto)
         XCTAssertEqual(preferences.badgeWindowScope, .allWindows)
-        XCTAssertTrue(preferences.windowSelectionEnabled)
+        XCTAssertTrue(preferences.dockClickEnabled)
         XCTAssertEqual(preferences.triggerMode, .multipleWindows)
         XCTAssertTrue(preferences.minimizeActiveSingleWindow)
         XCTAssertTrue(preferences.secondClickRunsNativeAction)
         XCTAssertTrue(preferences.cmdTabRestoreMinimized)
-        XCTAssertEqual(preferences.cmdTabMultiMinimizedBehavior, .showPicker)
+        XCTAssertEqual(preferences.cmdTabMultiMinimizedBehavior, .showWindowMenu)
         XCTAssertTrue(preferences.cmdTabReopenEmptyApp)
         XCTAssertEqual(preferences.appAppearanceMode, .system)
         XCTAssertEqual(preferences.language, .system)
         XCTAssertEqual(preferences.appearance.preset, .glass)
         XCTAssertEqual(preferences.appearance.size, .compact)
         XCTAssertEqual(preferences.appearance.opacity, 1.0)
-        XCTAssertEqual(SettingsTab.allCases, [.general, .enhancement, .appearance, .about])
+        XCTAssertEqual(SettingsTab.allCases, [.general, .dock, .cmdTab, .appearance, .about])
     }
 
     func testClickActionHandlesActiveSingleWindowAndEdgeGuards() {
@@ -45,19 +45,19 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(prefs.clickAction(windows: [minimized], isAppActive: true), .passThrough)
         XCTAssertEqual(prefs.clickAction(windows: [fullScreen], isAppActive: true), .passThrough)
         XCTAssertEqual(prefs.clickAction(windows: [fixedDialog], isAppActive: true), .passThrough)
-        XCTAssertEqual(prefs.clickAction(windows: [normal, second], isAppActive: true), .openPicker)
+        XCTAssertEqual(prefs.clickAction(windows: [normal, second], isAppActive: true), .showWindowMenu)
 
         prefs.triggerMode = .anyWindow
         XCTAssertEqual(prefs.clickAction(windows: [normal], isAppActive: true), .minimizeSingleWindow)
-        XCTAssertEqual(prefs.clickAction(windows: [minimized], isAppActive: true), .openPicker)
-        XCTAssertEqual(prefs.clickAction(windows: [normal], isAppActive: false), .openPicker)
+        XCTAssertEqual(prefs.clickAction(windows: [minimized], isAppActive: true), .showWindowMenu)
+        XCTAssertEqual(prefs.clickAction(windows: [normal], isAppActive: false), .showWindowMenu)
 
         prefs.minimizeActiveSingleWindow = false
-        XCTAssertEqual(prefs.clickAction(windows: [normal], isAppActive: true), .openPicker)
+        XCTAssertEqual(prefs.clickAction(windows: [normal], isAppActive: true), .showWindowMenu)
         prefs.triggerMode = .multipleWindows
         XCTAssertEqual(prefs.clickAction(windows: [normal], isAppActive: true), .passThrough)
 
-        prefs.windowSelectionEnabled = false
+        prefs.dockClickEnabled = false
         XCTAssertEqual(prefs.clickAction(windows: [normal, second], isAppActive: true), .passThrough)
     }
 
@@ -68,20 +68,106 @@ final class PreferencesTests: XCTestCase {
                     var preferences = AppPreferences()
                     preferences.enabled = master
                     preferences.badgesEnabled = badges
-                    preferences.windowSelectionEnabled = selection
+                    preferences.dockClickEnabled = selection
                     XCTAssertEqual(preferences.needsDock, master && (badges || selection))
-                    XCTAssertEqual(preferences.selectsWindow(total: 2), master && selection)
-                    XCTAssertFalse(preferences.selectsWindow(total: 0))
+                    XCTAssertEqual(preferences.showsDockWindowMenu(total: 2), master && selection)
+                    XCTAssertFalse(preferences.showsDockWindowMenu(total: 0))
 
                     preferences.triggerMode = .multipleWindows
-                    XCTAssertFalse(preferences.selectsWindow(total: 1))
-                    XCTAssertEqual(preferences.selectsWindow(total: 3), master && selection)
+                    XCTAssertFalse(preferences.showsDockWindowMenu(total: 1))
+                    XCTAssertEqual(preferences.showsDockWindowMenu(total: 3), master && selection)
 
                     preferences.triggerMode = .anyWindow
-                    XCTAssertEqual(preferences.selectsWindow(total: 1), master && selection)
+                    XCTAssertEqual(preferences.showsDockWindowMenu(total: 1), master && selection)
                 }
             }
         }
+    }
+
+    func testDockClickCanMinimizeWithoutShowingTheWindowMenu() {
+        var prefs = AppPreferences()
+        prefs.badgesEnabled = false
+        prefs.dockClickShowsWindowMenu = false
+        prefs.triggerMode = .anyWindow
+        let window = WindowRecord(element: AXUIElementCreateApplication(1), title: "Doc", minimized: false, isMain: true)
+        XCTAssertTrue(prefs.needsDock)
+        XCTAssertTrue(prefs.needsDockClick)
+        XCTAssertEqual(prefs.clickAction(windows: [window], isAppActive: true), .minimizeSingleWindow)
+        XCTAssertEqual(prefs.clickAction(windows: [window], isAppActive: false), .passThrough)
+        XCTAssertEqual(prefs.clickAction(windows: [window, window], isAppActive: true), .passThrough)
+        prefs.dockClickEnabled = false
+        XCTAssertFalse(prefs.needsDock)
+        XCTAssertEqual(prefs.clickAction(windows: [window], isAppActive: true), .passThrough)
+        prefs.dockClickEnabled = true
+        prefs.minimizeActiveSingleWindow = false
+        XCTAssertFalse(prefs.needsDockClick)
+        XCTAssertFalse(prefs.needsDock)
+        prefs.badgesEnabled = true
+        XCTAssertTrue(prefs.needsDock)
+        XCTAssertFalse(prefs.needsDockClick)
+    }
+
+    func testCmdTabCanShowWindowMenuWithoutDockServices() {
+        let windows = [1, 2].map { WindowRecord(element: AXUIElementCreateApplication(pid_t($0)), title: "Doc", minimized: true) }
+        var prefs = AppPreferences()
+        prefs.badgesEnabled = false
+        prefs.dockClickEnabled = false
+        XCTAssertFalse(prefs.needsDock)
+        XCTAssertTrue(prefs.needsAnyService)
+        XCTAssertEqual(prefs.cmdTabAction(windows: windows, onScreenWindowCount: 0, spaceChangedRecently: false, isRegularApp: true),
+                       .showWindowMenu(windows))
+        prefs.cmdTabEnabled = false
+        XCTAssertFalse(prefs.needsAnyService)
+        for targets in [windows, Array(windows.prefix(1)), []] {
+            XCTAssertEqual(prefs.cmdTabAction(windows: targets, onScreenWindowCount: 0, spaceChangedRecently: false, isRegularApp: true), .none)
+        }
+    }
+
+    func testPausingFeaturesPreservesCustomActionsAcrossLaunches() throws {
+        for restore in [false, true] {
+            var prefs = AppPreferences()
+            prefs.cmdTabRestoreMinimized = restore
+            prefs.cmdTabReopenEmptyApp = !restore
+            prefs.cmdTabMultiMinimizedBehavior = .restoreRecent
+            prefs.dockClickShowsWindowMenu = false
+            prefs.secondClickRunsNativeAction = false
+            let original = prefs
+            prefs.cmdTabEnabled = false
+            prefs.dockClickEnabled = false
+            let data = try JSONEncoder().encode(prefs)
+            var loaded = try JSONDecoder().decode(AppPreferences.self, from: data)
+            XCTAssertFalse(loaded.needsDockClick)
+            XCTAssertFalse(loaded.needsCmdTabEnhancer)
+            loaded.cmdTabEnabled = true
+            loaded.dockClickEnabled = true
+            XCTAssertEqual(loaded, original)
+        }
+    }
+
+    func testLegacyDisabledFeaturesStayPausedAndOldMenuValueStillWorks() throws {
+        let data = Data("""
+        {"windowSelectionEnabled":false,"cmdTabRestoreMinimized":false,
+         "cmdTabReopenEmptyApp":false,"cmdTabMultiMinimizedBehavior":"showPicker"}
+        """.utf8)
+        var prefs = try JSONDecoder().decode(AppPreferences.self, from: data)
+        XCTAssertFalse(prefs.dockClickEnabled)
+        XCTAssertTrue(prefs.dockClickShowsWindowMenu)
+        XCTAssertFalse(prefs.cmdTabEnabled)
+        XCTAssertFalse(prefs.needsCmdTabEnhancer)
+        XCTAssertEqual(prefs.cmdTabMultiMinimizedBehavior, .showWindowMenu)
+        prefs.cmdTabEnabled = true
+        XCTAssertTrue(prefs.needsCmdTabEnhancer)
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(prefs)) as? [String: Any])
+        XCTAssertEqual(saved["windowSelectionEnabled"] as? Bool, false)
+        XCTAssertEqual(saved["cmdTabMultiMinimizedBehavior"] as? String, "showPicker")
+    }
+
+    func testLegacyCustomCmdTabActionsSurviveMigration() throws {
+        let data = Data(#"{"cmdTabRestoreMinimized":false,"cmdTabReopenEmptyApp":true}"#.utf8)
+        let prefs = try JSONDecoder().decode(AppPreferences.self, from: data)
+        XCTAssertTrue(prefs.cmdTabEnabled)
+        XCTAssertFalse(prefs.cmdTabRestoreMinimized)
+        XCTAssertTrue(prefs.cmdTabReopenEmptyApp)
     }
 
     func testLegacyPreferencesMigrateSafely() {
@@ -137,7 +223,7 @@ final class PreferencesTests: XCTestCase {
             preferences.badgesEnabled = false
             preferences.badgeVisibility = .hidden
             preferences.badgeWindowScope = .currentDisplay
-            preferences.windowSelectionEnabled = true
+            preferences.dockClickEnabled = true
             preferences.triggerMode = .anyWindow
             preferences.minimizeActiveSingleWindow = false
             preferences.secondClickRunsNativeAction = false
@@ -204,7 +290,7 @@ final class PreferencesTests: XCTestCase {
             )
             let loaded = store.load()
             XCTAssertFalse(loaded.badgesEnabled)
-            XCTAssertTrue(loaded.windowSelectionEnabled)
+            XCTAssertTrue(loaded.dockClickEnabled)
             XCTAssertEqual(loaded.appearance.opacity, 1.0)
 
             defaults.set(Data("{\"appearance\":{\"opacity\":0.1}}".utf8), forKey: PreferencesStore.key)

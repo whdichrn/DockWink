@@ -68,14 +68,15 @@ struct StatusMenuView: View {
         if !controller.trusted && controller.preferences.needsAnyService {
             Button(L10n.t("授权辅助功能…", "Grant Accessibility…", lang), action: controller.requestPermission)
             Divider()
-        } else if controller.preferences.enabled && controller.preferences.windowSelectionEnabled && !controller.intercepting && controller.trusted {
+        } else if controller.hasInputError {
             Text(controller.message)
             Divider()
         }
-        Toggle(L10n.t("启用 DockWink", "Enable DockWink", lang), isOn: $controller.preferences.enabled)
-        Toggle(L10n.t("显示 Dock 角标", "Show Dock Badges", lang), isOn: $controller.preferences.badgesEnabled)
-        Toggle(L10n.t("点按选择窗口", "Click Dock to Pick Window", lang), isOn: $controller.preferences.windowSelectionEnabled)
-        Toggle(L10n.t("⌘Tab 切换增强", "⌘Tab Switch Enhancement", lang), isOn: cmdTabBinding)
+        Toggle(lang.enableDockWink, isOn: $controller.preferences.enabled)
+        Divider()
+        Toggle(lang.dockBadges, isOn: $controller.preferences.badgesEnabled)
+        Toggle(lang.dockClick, isOn: $controller.preferences.dockClickEnabled)
+        Toggle(lang.cmdTab, isOn: $controller.preferences.cmdTabEnabled)
         Divider()
         Button(L10n.t("设置…", "Settings…", lang)) { controller.showSettings() }
             .keyboardShortcut(",")
@@ -83,15 +84,5 @@ struct StatusMenuView: View {
         Divider()
         Button(L10n.t("退出 DockWink", "Quit DockWink", lang)) { NSApp.terminate(nil) }
             .keyboardShortcut("q")
-    }
-
-    private var cmdTabBinding: Binding<Bool> {
-        Binding(
-            get: { controller.preferences.cmdTabRestoreMinimized || controller.preferences.cmdTabReopenEmptyApp },
-            set: { enabled in
-                controller.preferences.cmdTabRestoreMinimized = enabled
-                controller.preferences.cmdTabReopenEmptyApp = enabled
-            }
-        )
     }
 }

@@ -3,7 +3,7 @@ import AppKit
 import ApplicationServices
 @testable import DockCounts
 
-final class WindowPickerTests: XCTestCase {
+final class WindowMenuTests: XCTestCase {
     private func windows() -> [WindowRecord] {
         let el = AXUIElementCreateApplication(1)
         return [
@@ -14,7 +14,7 @@ final class WindowPickerTests: XCTestCase {
     }
 
     func testStateOrdersMainThenActiveThenMinimized() {
-        let state = WindowPickerState(windows: windows())
+        let state = WindowMenuState(windows: windows())
         XCTAssertEqual(state.windows.map(\.title), ["Main Window", "Normal Window", "Minimized Window"])
         XCTAssertEqual(state.windows.map(\.minimized), [false, false, true])
     }
@@ -25,7 +25,7 @@ final class WindowPickerTests: XCTestCase {
             WindowRecord(element: AXUIElementCreateApplication(1), title: "Window 1", minimized: true),
             WindowRecord(element: AXUIElementCreateApplication(1), title: "Window 2", minimized: false)
         ]
-        let state = WindowPickerState(windows: records)
+        let state = WindowMenuState(windows: records)
         XCTAssertNil(state.selectedWindow, "Opening a menu should not paint a selection before user input")
         state.move(by: -1)
         XCTAssertEqual(state.selectedWindow?.title, "Window 1")
@@ -42,17 +42,17 @@ final class WindowPickerTests: XCTestCase {
         XCTAssertEqual(state.selectedIndex, 2)
     }
 
-    func testEmptyPickerHasNoSelectableWindow() {
-        let state = WindowPickerState(windows: [])
+    func testEmptyWindowMenuHasNoSelectableWindow() {
+        let state = WindowMenuState(windows: [])
         state.move(by: 1)
         state.select(0)
         XCTAssertNil(state.selectedWindow)
     }
 
-    func testPickerStaysOnDisplayForAllDockEdges() {
+    func testWindowMenuStaysOnDisplayForAllDockEdges() {
         let visible = CGRect(x: -1200, y: 20, width: 1150, height: 780)
         for edge in ["left", "right", "bottom"] {
-            let rect = PickerPlacement.frame(
+            let rect = WindowMenuPlacement.frame(
                 icon: CGRect(x: -1200, y: 15, width: 40, height: 40),
                 point: CGPoint(x: -1180, y: 25),
                 size: CGSize(width: 340, height: 420),
@@ -63,9 +63,9 @@ final class WindowPickerTests: XCTestCase {
         }
     }
 
-    func testPickerFitsSmallScreens() {
+    func testWindowMenuFitsSmallScreens() {
         let visible = CGRect(x: 0, y: 0, width: 300, height: 250)
-        let rect = PickerPlacement.frame(
+        let rect = WindowMenuPlacement.frame(
             icon: .zero,
             point: .zero,
             size: CGSize(width: 340, height: 420),
@@ -76,7 +76,7 @@ final class WindowPickerTests: XCTestCase {
     }
 
     func testPointerExitClearsHoverButNotKeyboardSelection() {
-        let state = WindowPickerState(windows: windows())
+        let state = WindowMenuState(windows: windows())
         state.select(1)
         state.clearHover(1)
         XCTAssertNil(state.selectedIndex)
@@ -87,35 +87,35 @@ final class WindowPickerTests: XCTestCase {
     }
 
     func testMenuSizesToContentRatherThanOversizedFixedWidth() {
-        let size = WindowPickerMetrics.size(name: "Test", windows: windows(), scale: 2)
+        let size = WindowMenuMetrics.size(name: "Test", windows: windows(), scale: 2)
         XCTAssertLessThan(size.width, 320)
         XCTAssertLessThan(size.height, 180)
     }
 
     func testAppNameFitsBesideHoverActionsOnStandardAndRetinaDisplays() {
         let name = "Visual Studio Code"
-        let title = (name as NSString).size(withAttributes: [.font: WindowPickerMetrics.titleFont]).width
+        let title = (name as NSString).size(withAttributes: [.font: WindowMenuMetrics.titleFont]).width
         let rows = [WindowRecord(element: AXUIElementCreateApplication(1), title: "Code", minimized: false)]
         for scale: CGFloat in [1, 2] {
-            let width = WindowPickerMetrics.size(name: name, windows: rows, scale: scale).width
-            XCTAssertGreaterThanOrEqual(width - WindowPickerMetrics.headerChrome, ceil(title))
-            XCTAssertEqual(WindowPickerMetrics.size(name: "Mail", windows: rows, scale: scale).width, 240)
-            XCTAssertEqual(WindowPickerMetrics.size(name: String(repeating: name, count: 8), windows: rows, scale: scale).width, 360)
+            let width = WindowMenuMetrics.size(name: name, windows: rows, scale: scale).width
+            XCTAssertGreaterThanOrEqual(width - WindowMenuMetrics.headerChrome, ceil(title))
+            XCTAssertEqual(WindowMenuMetrics.size(name: "Mail", windows: rows, scale: scale).width, 240)
+            XCTAssertEqual(WindowMenuMetrics.size(name: String(repeating: name, count: 8), windows: rows, scale: scale).width, 360)
         }
     }
 
     func testSingleHeaderHasNoExtraMinimizedSection() {
         let mixed = windows()
         let expanded = Array(repeating: mixed[0], count: 3)
-        let size = WindowPickerMetrics.size(name: "Test", windows: mixed, scale: 2)
-        XCTAssertEqual(size.height, WindowPickerMetrics.size(name: "Test", windows: expanded, scale: 2).height)
+        let size = WindowMenuMetrics.size(name: "Test", windows: mixed, scale: 2)
+        XCTAssertEqual(size.height, WindowMenuMetrics.size(name: "Test", windows: expanded, scale: 2).height)
         XCTAssertEqual(size.height, 126.5)
     }
 
     func testMinimizeAllSkipsMinimizedFullScreenAndFixedWindows() {
         let a = AXUIElementCreateApplication(1)
         let eligible = WindowRecord(element: a, title: "Normal", minimized: false)
-        let state = WindowPickerState(windows: [
+        let state = WindowMenuState(windows: [
             eligible,
             WindowRecord(element: a, title: "Full", minimized: false, isFullScreen: true),
             WindowRecord(element: a, title: "Fixed", minimized: false, canMinimize: false),
@@ -129,7 +129,7 @@ final class WindowPickerTests: XCTestCase {
     func testCloseAllRequiresConfirmationAndStopsOnFailure() throws {
         let rows = (1...3).map { WindowRecord(element: AXUIElementCreateApplication(pid_t($0)), title: "Same", minimized: false) }
         for reason in [WindowActivator.CloseResult.unconfirmed, .unsupported] {
-            let state = WindowPickerState(windows: rows)
+            let state = WindowMenuState(windows: rows)
             XCTAssertNil(state.beginCloseAll())
             state.confirmingCloseAll = true
             let first = try XCTUnwrap(state.beginCloseAll())
@@ -147,7 +147,7 @@ final class WindowPickerTests: XCTestCase {
 
     func testConfirmedBatchFinishesInOrder() {
         let rows = (1...3).map { WindowRecord(element: AXUIElementCreateApplication(pid_t($0)), title: "Same", minimized: false) }
-        let state = WindowPickerState(windows: rows)
+        let state = WindowMenuState(windows: rows)
         state.confirmingCloseAll = true
         var next = state.beginCloseAll()
         for row in rows {

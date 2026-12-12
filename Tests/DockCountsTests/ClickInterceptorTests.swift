@@ -101,12 +101,12 @@ final class ClickInterceptorTests: XCTestCase {
     func testMultipleWindowsTriggerModePassesSingleWindowEvenIfMinimized() {
         let preferences = AppPreferences() // default .multipleWindows
         let singleNormal = makeInterceptor(total: 1, minimized: 0)
-        singleNormal.shouldIntercept = { preferences.selectsWindow(total: $0.counts?.total ?? 0) }
+        singleNormal.shouldIntercept = { preferences.showsDockWindowMenu(total: $0.counts?.total ?? 0) }
         XCTAssertTrue(singleNormal.handle(proxy, .leftMouseDown, event(.leftMouseDown)) != nil)
         XCTAssertTrue(singleNormal.handle(proxy, .leftMouseUp, event(.leftMouseUp)) != nil)
 
         let singleMinimized = makeInterceptor(total: 1, minimized: 1)
-        singleMinimized.shouldIntercept = { preferences.selectsWindow(total: $0.counts?.total ?? 0) }
+        singleMinimized.shouldIntercept = { preferences.showsDockWindowMenu(total: $0.counts?.total ?? 0) }
         XCTAssertTrue(singleMinimized.handle(proxy, .leftMouseDown, event(.leftMouseDown)) != nil)
         XCTAssertTrue(singleMinimized.handle(proxy, .leftMouseUp, event(.leftMouseUp)) != nil)
     }
@@ -115,7 +115,7 @@ final class ClickInterceptorTests: XCTestCase {
         var preferences = AppPreferences()
         preferences.triggerMode = .anyWindow
         let interceptor = makeInterceptor(total: 1)
-        interceptor.shouldIntercept = { preferences.selectsWindow(total: $0.counts?.total ?? 0) }
+        interceptor.shouldIntercept = { preferences.showsDockWindowMenu(total: $0.counts?.total ?? 0) }
         let opened = expectation(description: "single-window selection")
         interceptor.onClick = { _, _ in opened.fulfill() }
         XCTAssertNil(interceptor.handle(proxy, .leftMouseDown, event(.leftMouseDown)))
@@ -150,19 +150,19 @@ final class ClickInterceptorTests: XCTestCase {
         XCTAssertTrue(activeMinimized.handle(proxy, .leftMouseUp, event(.leftMouseUp)) != nil)
     }
 
-    func testDisablingPickerDoesNotConsumeClickEvenWhenBadgesRemainEnabled() {
+    func testDisablingDockClickDoesNotConsumeClickEvenWhenBadgesRemainEnabled() {
         let interceptor = makeInterceptor(total: 3)
         var preferences = AppPreferences()
-        preferences.windowSelectionEnabled = false
+        preferences.dockClickEnabled = false
         XCTAssertTrue(preferences.badgesEnabled)
-        interceptor.shouldIntercept = { preferences.selectsWindow(total: $0.counts?.total ?? 0) }
+        interceptor.shouldIntercept = { preferences.showsDockWindowMenu(total: $0.counts?.total ?? 0) }
         XCTAssertTrue(interceptor.handle(proxy, .leftMouseDown, event(.leftMouseDown)) != nil)
         XCTAssertTrue(interceptor.handle(proxy, .leftMouseUp, event(.leftMouseUp)) != nil)
     }
 
     func testDismissOnlyRectConsumesSecondClickOnSameIconAndPassesOutsideClicks() {
         let interceptor = makeInterceptor(total: 3)
-        interceptor.entries = [] // Picker open clears regular click interception.
+        interceptor.entries = [] // Window Menu open clears regular click interception.
         interceptor.dismissOnlyRect = CGRect(x: 10, y: 50, width: 40, height: 40)
 
         let dismissed = expectation(description: "dismiss-only second click")

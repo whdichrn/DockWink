@@ -59,10 +59,10 @@ final class AppSwitchEnhancerTests: XCTestCase {
             .restoreSingle(min1)
         )
 
-        // Multiple minimized -> showPicker by default
+        // Multiple minimized -> showWindowMenu by default
         XCTAssertEqual(
             prefs.cmdTabAction(windows: [min1, min2], onScreenWindowCount: 0, spaceChangedRecently: false, isRegularApp: true),
-            .showPicker([min1, min2])
+            .showWindowMenu([min1, min2])
         )
 
         // Multiple minimized -> restoreRecent restores first

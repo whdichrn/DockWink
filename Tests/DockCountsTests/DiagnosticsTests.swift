@@ -81,7 +81,7 @@ final class DiagnosticsTests: XCTestCase {
     func testCloseKeepsFailedAndUnconfirmedRowsAndUsesIdentityAfterReorder() {
         let a = WindowRecord(element: AXUIElementCreateApplication(1), title: "Same", minimized: false)
         let b = WindowRecord(element: AXUIElementCreateApplication(2), title: "Same", minimized: false)
-        let state = WindowPickerState(windows: [a, b])
+        let state = WindowMenuState(windows: [a, b])
         for result in [WindowActivator.CloseResult.unsupported, .unconfirmed] {
             XCTAssertTrue(state.beginClose(a))
             XCTAssertFalse(state.beginClose(a))
