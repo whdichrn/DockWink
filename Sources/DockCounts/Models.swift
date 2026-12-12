@@ -438,13 +438,18 @@ enum AX {
         return .unknown
     }
 
-    static func dockItem(at point: CGPoint, expectedDockPID: pid_t? = nil) -> AXUIElement? {
+    private static func systemHit(at point: CGPoint) -> (element: AXUIElement, pid: pid_t)? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.025)
         var hit: AXUIElement?
         guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success, let hit else { return nil }
         var pid: pid_t = 0
-        AXUIElementGetPid(hit, &pid)
+        guard AXUIElementGetPid(hit, &pid) == .success else { return nil }
+        return (hit, pid)
+    }
+
+    static func dockItem(at point: CGPoint, expectedDockPID: pid_t? = nil) -> AXUIElement? {
+        guard let (hit, pid) = systemHit(at: point) else { return nil }
         if pid == expectedDockPID { return hit }
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let running = pid == ownPID ? nil : NSRunningApplication(processIdentifier: pid)
@@ -479,9 +484,20 @@ enum AX {
         return DockEntry(pid: entry.pid, pids: entry.pids, name: entry.name, url: entry.url, frame: frame, windows: entry.windows)
     }
 
-    /// Non-blocking hit test for real-time CGEventTap callbacks.
-    /// Uses in-memory tile geometry + fast local WindowServer Z-order check instead of cross-process AX IPC.
-    static func fastClickedEntry(at point: CGPoint, entries: [DockEntry], dockPID: pid_t? = nil) -> DockEntry? {
+    /// Notification Center can place an opaque-looking, display-sized window above
+    /// the Dock even when the actual click goes through it. Never skip a banner or
+    /// an interactive overlay based on its owner alone.
+    static func isPassThroughBackdrop(
+        owner: String?, bounds: CGRect, display: CGRect,
+        targetPID: pid_t, dockPID: pid_t, confirmDock: () -> Bool
+    ) -> Bool {
+        guard owner == "com.apple.notificationcenterui", bounds == display else { return false }
+        return targetPID > 0 ? targetPID == dockPID : confirmDock()
+    }
+
+    /// Prefer annotated event routing. For a missing target on an ambiguous
+    /// backdrop only, make one short system hit test without fetching attributes.
+    static func fastClickedEntry(at point: CGPoint, entries: [DockEntry], dockPID: pid_t? = nil, targetPID: pid_t = 0) -> DockEntry? {
         guard let entry = entries.first(where: { $0.frame.contains(point) }) else { return nil }
         let resolvedDockPID = dockPID ?? NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier
         guard let resolvedDockPID,
@@ -491,6 +507,7 @@ enum AX {
         }
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let dockLevel = Int(CGWindowLevelForKey(.dockWindow))
+        var skippedBackdrop = false
         for info in windowList {
             let ownerPID = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value ?? 0
             if ownerPID == ownPID { continue }
@@ -509,9 +526,19 @@ enum AX {
                 // Dock bar lives at dockLevel (20); higher layers belong to Dock context menus/overlays.
                 return layer <= dockLevel ? entry : nil
             }
-            return nil
+            var display = CGDirectDisplayID()
+            var count: UInt32 = 0
+            guard layer > dockLevel,
+                  CGGetDisplaysWithPoint(point, 1, &display, &count) == .success, count == 1,
+                  isPassThroughBackdrop(
+                    owner: NSRunningApplication(processIdentifier: ownerPID)?.bundleIdentifier,
+                    bounds: bounds, display: CGDisplayBounds(display),
+                    targetPID: targetPID, dockPID: resolvedDockPID,
+                    confirmDock: { systemHit(at: point)?.pid == resolvedDockPID }
+                  ) else { return nil }
+            skippedBackdrop = true
         }
-        return entry
+        return skippedBackdrop ? nil : entry
     }
 
     static func cgWindowSummary(pids: Set<pid_t>) -> (globalCount: Int, onScreenCount: Int) {

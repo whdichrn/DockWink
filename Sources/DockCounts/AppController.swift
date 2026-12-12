@@ -231,7 +231,7 @@ final class AppController: NSObject, ObservableObject {
         // Simulate a plain click even if a modifier is down on the test desktop.
         down.flags = []
         up.flags = []
-        FileHandle.standardError.write(Data("SMOKE: trusted=\(trusted) hit=\(clicks.hitTest(point, [entry]) != nil) intercept=\(clicks.shouldIntercept(entry))\n".utf8))
+        FileHandle.standardError.write(Data("SMOKE: trusted=\(trusted) hit=\(clicks.hitTest(down, [entry]) != nil) intercept=\(clicks.shouldIntercept(entry))\n".utf8))
         let consumedDown = clicks.handle(proxy, .leftMouseDown, down) == nil
         let consumedUp = clicks.handle(proxy, .leftMouseUp, up) == nil
         FileHandle.standardError.write(Data("SMOKE: consumed down=\(consumedDown) up=\(consumedUp)\n".utf8))

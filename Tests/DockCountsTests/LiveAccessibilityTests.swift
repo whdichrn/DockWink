@@ -21,6 +21,8 @@ final class LiveAccessibilityTests: XCTestCase {
         XCTAssertNotNil(AX.clickedEntry(at: CGPoint(x: entry.frame.midX, y: entry.frame.midY), entries: [entry]))
         XCTAssertNotNil(AX.clickedEntry(at: CGPoint(x: entry.frame.maxX - 4, y: entry.frame.minY + 3), entries: [entry]), "Badge must not block the underlying icon's click target")
         XCTAssertTrue(AX.dockIsAt(CGPoint(x: entry.frame.midX, y: entry.frame.midY)))
+        XCTAssertNotNil(AX.fastClickedEntry(at: CGPoint(x: entry.frame.midX, y: entry.frame.midY), entries: [entry]),
+                        "The click interceptor must agree with the system hit test on the fixture icon")
         print("LIVE FIXTURE: total=3 minimized=1 dockFrame=\(entry.frame)")
     }
     func testRestoreMinimizedFixtureWindow() throws {

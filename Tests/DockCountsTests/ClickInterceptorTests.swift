@@ -23,8 +23,8 @@ final class ClickInterceptorTests: XCTestCase {
             windows: windows
         )
         interceptor.entries = [entry]
-        interceptor.hitTest = { point, entries in
-            entries.first { $0.frame.contains(point) && ($0.counts?.total ?? 0) > 0 }
+        interceptor.hitTest = { event, entries in
+            entries.first { $0.frame.contains(event.location) && ($0.counts?.total ?? 0) > 0 }
         }
         return interceptor
     }
@@ -78,6 +78,24 @@ final class ClickInterceptorTests: XCTestCase {
         XCTAssertNil(interceptor.handle(proxy, .leftMouseDown, event(.leftMouseDown)))
         XCTAssertTrue(interceptor.handle(proxy, .leftMouseUp, event(.leftMouseUp, 70, 70)) != nil)
         XCTAssertTrue(replayed)
+    }
+
+    func testNotificationBackdropRequiresDockTargetAndEntireDisplay() {
+        let screen = CGRect(x: -1440, y: -50, width: 1440, height: 900)
+        let notificationCenter = "com.apple.notificationcenterui"
+        func check(_ owner: String?, _ bounds: CGRect, _ target: pid_t, fallback: Bool? = nil) -> Bool {
+            AX.isPassThroughBackdrop(owner: owner, bounds: bounds, display: screen, targetPID: target, dockPID: 42) {
+                XCTAssertNotNil(fallback, "A known target or unrelated overlay must not require AX")
+                return fallback ?? false
+            }
+        }
+        XCTAssertTrue(check(notificationCenter, screen, 42))
+        XCTAssertFalse(check(notificationCenter, screen, 99))
+        XCTAssertFalse(check(notificationCenter, CGRect(x: -360, y: 0, width: 360, height: 90), 42))
+        XCTAssertFalse(check("other.overlay", screen, 42))
+        XCTAssertFalse(check(nil, screen, 42))
+        XCTAssertTrue(check(notificationCenter, screen, 0, fallback: true))
+        XCTAssertFalse(check(notificationCenter, screen, 0, fallback: false))
     }
 
     func testOccludedOrHiddenDockDoesNotIntercept() {

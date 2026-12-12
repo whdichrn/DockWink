@@ -5,7 +5,7 @@ final class ClickInterceptor {
     var entries: [DockEntry] = []
     var dockPID: pid_t?
     var shouldIntercept: (DockEntry) -> Bool = { ($0.counts?.total ?? 0) > 0 }
-    var hitTest: (CGPoint, [DockEntry]) -> DockEntry?
+    var hitTest: (CGEvent, [DockEntry]) -> DockEntry?
     var replay: (CGEvent, CGEventTapProxy?) -> Void = { event, proxy in
         if let proxy { event.tapPostEvent(proxy) }
     }
@@ -21,8 +21,9 @@ final class ClickInterceptor {
 
     init() {
         hitTest = { _, _ in nil }
-        hitTest = { [weak self] point, entries in
-            AX.fastClickedEntry(at: point, entries: entries, dockPID: self?.dockPID)
+        hitTest = { [weak self] event, entries in
+            let target = pid_t(exactly: event.getIntegerValueField(.eventTargetUnixProcessID)) ?? 0
+            return AX.fastClickedEntry(at: event.location, entries: entries, dockPID: self?.dockPID, targetPID: target)
         }
     }
 
@@ -96,7 +97,7 @@ final class ClickInterceptor {
         if type == .leftMouseDown {
             guard event.flags.intersection(modifiers).isEmpty,
                   entries.contains(where: { $0.frame.insetBy(dx: -100, dy: -100).contains(event.location) }),
-                  let entry = hitTest(event.location, entries),
+                  let entry = hitTest(event, entries),
                   shouldIntercept(entry),
                   let copy = event.copy() else {
                 return Unmanaged.passUnretained(event)
