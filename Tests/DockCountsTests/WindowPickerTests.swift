@@ -16,8 +16,7 @@ final class WindowPickerTests: XCTestCase {
     func testStateOrdersMainThenActiveThenMinimized() {
         let state = WindowPickerState(windows: windows())
         XCTAssertEqual(state.windows.map(\.title), ["Main Window", "Normal Window", "Minimized Window"])
-        XCTAssertEqual(state.activeIndices, [0, 1])
-        XCTAssertEqual(state.minimizedIndices, [2])
+        XCTAssertEqual(state.windows.map(\.minimized), [false, false, true])
     }
 
     func testKeyboardSelectionWrapsNumericShortcutsAndRetainsIdentity() {
@@ -91,5 +90,73 @@ final class WindowPickerTests: XCTestCase {
         let size = WindowPickerMetrics.size(name: "Test", windows: windows(), scale: 2)
         XCTAssertLessThan(size.width, 320)
         XCTAssertLessThan(size.height, 180)
+    }
+
+    func testAppNameFitsBesideHoverActionsOnStandardAndRetinaDisplays() {
+        let name = "Visual Studio Code"
+        let title = (name as NSString).size(withAttributes: [.font: WindowPickerMetrics.titleFont]).width
+        let rows = [WindowRecord(element: AXUIElementCreateApplication(1), title: "Code", minimized: false)]
+        for scale: CGFloat in [1, 2] {
+            let width = WindowPickerMetrics.size(name: name, windows: rows, scale: scale).width
+            XCTAssertGreaterThanOrEqual(width - WindowPickerMetrics.headerChrome, ceil(title))
+            XCTAssertEqual(WindowPickerMetrics.size(name: "Mail", windows: rows, scale: scale).width, 240)
+            XCTAssertEqual(WindowPickerMetrics.size(name: String(repeating: name, count: 8), windows: rows, scale: scale).width, 360)
+        }
+    }
+
+    func testSingleHeaderHasNoExtraMinimizedSection() {
+        let mixed = windows()
+        let expanded = Array(repeating: mixed[0], count: 3)
+        let size = WindowPickerMetrics.size(name: "Test", windows: mixed, scale: 2)
+        XCTAssertEqual(size.height, WindowPickerMetrics.size(name: "Test", windows: expanded, scale: 2).height)
+        XCTAssertEqual(size.height, 126.5)
+    }
+
+    func testMinimizeAllSkipsMinimizedFullScreenAndFixedWindows() {
+        let a = AXUIElementCreateApplication(1)
+        let eligible = WindowRecord(element: a, title: "Normal", minimized: false)
+        let state = WindowPickerState(windows: [
+            eligible,
+            WindowRecord(element: a, title: "Full", minimized: false, isFullScreen: true),
+            WindowRecord(element: a, title: "Fixed", minimized: false, canMinimize: false),
+            WindowRecord(element: a, title: "Already minimized", minimized: true)
+        ])
+        XCTAssertEqual(state.minimizable, [eligible])
+        state.toggleMinimizedLocally(at: 0)
+        XCTAssertTrue(state.minimizable.isEmpty)
+    }
+
+    func testCloseAllRequiresConfirmationAndStopsOnFailure() throws {
+        let rows = (1...3).map { WindowRecord(element: AXUIElementCreateApplication(pid_t($0)), title: "Same", minimized: false) }
+        for reason in [WindowActivator.CloseResult.unconfirmed, .unsupported] {
+            let state = WindowPickerState(windows: rows)
+            XCTAssertNil(state.beginCloseAll())
+            state.confirmingCloseAll = true
+            let first = try XCTUnwrap(state.beginCloseAll())
+            XCTAssertTrue(state.beginClose(first))
+            XCTAssertNil(state.beginCloseAll())
+            let next = try XCTUnwrap(state.finishClose(first, result: .closed))
+            XCTAssertEqual(next, rows[1])
+            XCTAssertTrue(state.beginClose(next))
+            XCTAssertNil(state.finishClose(next, result: reason))
+            XCTAssertFalse(state.closingAll)
+            XCTAssertEqual(state.windows, [rows[1], rows[2]])
+            XCTAssertEqual(state.closeFailures[next.element], reason)
+        }
+    }
+
+    func testConfirmedBatchFinishesInOrder() {
+        let rows = (1...3).map { WindowRecord(element: AXUIElementCreateApplication(pid_t($0)), title: "Same", minimized: false) }
+        let state = WindowPickerState(windows: rows)
+        state.confirmingCloseAll = true
+        var next = state.beginCloseAll()
+        for row in rows {
+            XCTAssertEqual(next, row)
+            XCTAssertTrue(state.beginClose(row))
+            next = state.finishClose(row, result: .closed)
+        }
+        XCTAssertNil(next)
+        XCTAssertTrue(state.windows.isEmpty)
+        XCTAssertFalse(state.closingAll)
     }
 }

@@ -6,22 +6,41 @@ final class WindowPickerState: ObservableObject {
     @Published var selectedIndex: Int?
     @Published private(set) var closing = Set<AXUIElement>()
     @Published private(set) var closeFailures: [AXUIElement: WindowActivator.CloseResult] = [:]
+    @Published var confirmingCloseAll = false
+    @Published private(set) var closingAll = false
     private var pointerSelection = false
+
+    var minimizable: [WindowRecord] {
+        windows.filter { !$0.minimized && $0.canMinimize && !$0.isFullScreen }
+    }
+
+    // The menu owns a snapshot. Never close windows opened after confirmation.
+    // Only the confirmed disappearance of this target can advance the queue.
+    func beginCloseAll() -> WindowRecord? {
+        guard confirmingCloseAll, closing.isEmpty, !closingAll, let first = windows.first else { return nil }
+        confirmingCloseAll = false
+        closingAll = true
+        return first
+    }
 
     func beginClose(_ window: WindowRecord) -> Bool {
         closeFailures[window.element] = nil
         return closing.insert(window.element).inserted
     }
 
-    func finishClose(_ window: WindowRecord, result: WindowActivator.CloseResult) {
-        closing.remove(window.element)
+    @discardableResult
+    func finishClose(_ window: WindowRecord, result: WindowActivator.CloseResult) -> WindowRecord? {
+        guard closing.remove(window.element) != nil else { return nil }
         if result == .closed {
             if let index = windows.firstIndex(where: { CFEqual($0.element, window.element) }) {
                 removeWindow(at: index)
+                if closingAll, let next = windows.first { return next }
             }
         } else {
             closeFailures[window.element] = result
         }
+        closingAll = false
+        return nil
     }
 
     func closeHelp(_ window: WindowRecord) -> String {
@@ -43,14 +62,6 @@ final class WindowPickerState: ObservableObject {
     init(windows: [WindowRecord], sorted: Bool = true) {
         self.windows = sorted ? Self.ordered(windows) : windows
         self.selectedIndex = nil
-    }
-
-    var activeIndices: [Int] {
-        windows.indices.filter { !windows[$0].minimized }
-    }
-
-    var minimizedIndices: [Int] {
-        windows.indices.filter { windows[$0].minimized }
     }
 
     func move(by offset: Int) {
@@ -100,7 +111,8 @@ final class WindowPickerState: ObservableObject {
     func toggleMinimizedLocally(at index: Int) {
         guard windows.indices.contains(index) else { return }
         let w = windows[index]
-        windows[index] = WindowRecord(element: w.element, title: w.title, minimized: !w.minimized, isMain: !w.minimized ? false : w.isMain, pid: w.pid)
+        windows[index] = WindowRecord(element: w.element, title: w.title, minimized: !w.minimized,
+                                      isMain: false, pid: w.pid, isFullScreen: w.isFullScreen, canMinimize: w.canMinimize)
         windows = Self.ordered(windows)
         selectedIndex = nil
     }
@@ -125,22 +137,30 @@ enum PickerPlacement {
 
 enum WindowPickerMetrics {
     static let rowHeight: CGFloat = 28
-    static let headerHeight: CGFloat = 36
-    static let sectionHeaderHeight: CGFloat = 20
+    static let headerHeight: CGFloat = 30
+    static let outerInset: CGFloat = 4
+    static let headerInset: CGFloat = 8
+    static let headerSpacing: CGFloat = 6
+    static let iconSide: CGFloat = 17
+    static let actionSide: CGFloat = 24
+    static let actionSpacing: CGFloat = 2
+    static let titleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+
+    // Reserve the hover controls even while hidden so the title never jumps.
+    static let headerChrome = 2 * (outerInset + headerInset) + iconSide
+        + 3 * headerSpacing + 3 * actionSide + 2 * actionSpacing
 
     static func size(name: String, windows: [WindowRecord], scale: CGFloat) -> CGSize {
         let font = NSFont.menuFont(ofSize: 0)
-        let titleWidth = (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width + 132
+        let titleWidth = ceil((name as NSString).size(withAttributes: [.font: titleFont]).width)
+            + headerChrome + 8
         let rowWidth = windows.map { window in
             (window.title as NSString).size(withAttributes: [.font: font]).width + 92
         }.max() ?? 180
         let width = min(360, max(240, max(titleWidth, rowWidth)))
 
-        let hasActive = windows.contains { !$0.minimized }
-        let hasMinimized = windows.contains { $0.minimized }
-        let sectionExtra: CGFloat = (hasActive && hasMinimized) ? sectionHeaderHeight : 0
-        let listHeight: CGFloat = windows.isEmpty ? 34 : min(364, CGFloat(windows.count) * rowHeight + sectionExtra)
-        let height = 8 + headerHeight + (1 / max(1, scale)) + 4 + listHeight
+        let listHeight: CGFloat = windows.isEmpty ? 34 : min(364, CGFloat(windows.count) * rowHeight)
+        let height = 2 * outerInset + headerHeight + (1 / max(1, scale)) + 4 + listHeight
         return CGSize(width: ceil(width * scale) / scale, height: ceil(height * scale) / scale)
     }
 }
@@ -197,11 +217,16 @@ struct WindowPickerView: View {
     var inWindowBackdrop = false
     let choose: (WindowRecord) -> Void
     let activateAll: ([WindowRecord]) -> Void
+    let minimizeAll: ([WindowRecord]) -> Void
+    let closeAll: () -> Void
     let toggleMinimize: (Int, WindowRecord) -> Void
     let closeWindow: (Int, WindowRecord) -> Void
 
     @Environment(\.displayScale) private var scale
     @State private var hoveredIndex: Int?
+    @State private var headerHovered = false
+    @FocusState private var headerFocus: String?
+    @State private var hoveredAction: String?
 
     init(
         name: String,
@@ -211,6 +236,8 @@ struct WindowPickerView: View {
         initialHoveredIndex: Int? = nil,
         choose: @escaping (WindowRecord) -> Void,
         activateAll: @escaping ([WindowRecord]) -> Void,
+        minimizeAll: @escaping ([WindowRecord]) -> Void,
+        closeAll: @escaping () -> Void,
         toggleMinimize: @escaping (Int, WindowRecord) -> Void,
         closeWindow: @escaping (Int, WindowRecord) -> Void
     ) {
@@ -221,58 +248,90 @@ struct WindowPickerView: View {
         self._hoveredIndex = State(initialValue: initialHoveredIndex)
         self.choose = choose
         self.activateAll = activateAll
+        self.minimizeAll = minimizeAll
+        self.closeAll = closeAll
         self.toggleMinimize = toggleMinimize
         self.closeWindow = closeWindow
     }
 
-    var body: some View {
-        let minimizedCount = state.windows.filter(\.minimized).count
-        let activeIndices = state.activeIndices
-        let minimizedIndices = state.minimizedIndices
+    private func headerButton(_ id: String, symbol: String, title: String, destructive: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(hoveredAction == id ? (destructive ? Color.red : Color.primary) : Color.secondary)
+                .frame(width: WindowPickerMetrics.actionSide, height: WindowPickerMetrics.actionSide)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(hoveredAction == id ? 0.09 : 0)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focused($headerFocus, equals: id)
+        .onHover { over in
+            if over { hoveredAction = id } else if hoveredAction == id { hoveredAction = nil }
+        }
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(id)
+    }
 
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
+    private var header: some View {
+        HStack(spacing: WindowPickerMetrics.headerSpacing) {
+            if state.confirmingCloseAll {
+                Text(L10n.t("关闭全部 \(state.windows.count) 个窗口？", "Close all \(state.windows.count) windows?"))
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+                Button(L10n.t("关闭", "Close"), role: .destructive, action: closeAll)
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("picker-confirm-close")
+                Button(L10n.t("取消", "Cancel")) { state.confirmingCloseAll = false }
+                    .accessibilityIdentifier("picker-cancel-close")
+            } else {
                 if let appIcon {
-                    Image(nsImage: appIcon)
-                        .resizable()
-                        .frame(width: 18, height: 18)
+                    Image(nsImage: appIcon).resizable()
+                        .frame(width: WindowPickerMetrics.iconSide, height: WindowPickerMetrics.iconSide)
                 }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name)
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                    Text(
-                        minimizedCount > 0
-                            ? L10n.t("\(state.windows.count) 个 · \(minimizedCount) 已最小化", "\(state.windows.count) total · \(minimizedCount) minimized")
-                            : L10n.t("\(state.windows.count) 个窗口", state.windows.count == 1 ? "1 window" : "\(state.windows.count) windows")
-                    )
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 6)
-                if state.windows.count > 1 || minimizedCount > 0 {
-                    Button {
-                        activateAll(state.windows)
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "macwindow.on.rectangle")
-                                .font(.system(size: 10.5))
-                            Text(L10n.t("展开全部", "Show All"))
-                                .font(.system(size: 10.5, weight: .medium))
+                Text(name)
+                    .font(Font(WindowPickerMetrics.titleFont))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(name)
+                Spacer(minLength: 0)
+                if state.closingAll {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.t("正在关闭…", "Closing…")).foregroundStyle(.secondary)
+                } else {
+                    HStack(spacing: WindowPickerMetrics.actionSpacing) {
+                        headerButton("picker-activate-all", symbol: "macwindow.on.rectangle", title: L10n.t("展示全部", "Show All")) {
+                            activateAll(state.windows)
                         }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                        headerButton("picker-minimize-all", symbol: "minus.circle", title: L10n.t("全部最小化", "Minimize All")) {
+                            minimizeAll(state.minimizable)
+                        }
+                        .disabled(state.minimizable.isEmpty)
+                        headerButton("picker-close-all", symbol: "xmark.circle", title: L10n.t("全部关闭…", "Close All…"), destructive: true) {
+                            state.confirmingCloseAll = true
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .help(L10n.t("展开并前置全部窗口", "Restore and bring all windows forward"))
-                    .accessibilityIdentifier("picker-activate-all")
+                    .disabled(!state.closing.isEmpty || state.windows.isEmpty)
+                    .opacity(headerHovered || headerFocus != nil ? 1 : 0)
+                    .allowsHitTesting(headerHovered || headerFocus != nil)
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(height: WindowPickerMetrics.headerHeight)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, WindowPickerMetrics.headerInset)
+        .frame(height: WindowPickerMetrics.headerHeight)
+        .contentShape(Rectangle())
+        .onHover { headerHovered = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("picker-header")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
 
             Rectangle()
                 .fill(Color(nsColor: .separatorColor).opacity(0.45))
@@ -288,26 +347,12 @@ struct WindowPickerView: View {
                 ScrollViewReader { reader in
                     ScrollView(showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 0) {
-                            ForEach(activeIndices, id: \.self) { index in
-                                windowRow(index: index)
-                            }
-                            if !activeIndices.isEmpty && !minimizedIndices.isEmpty {
-                                HStack(spacing: 6) {
-                                    Text(L10n.t("已最小化", "Minimized"))
-                                        .font(.system(size: 10.5, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                    Rectangle()
-                                        .fill(Color(nsColor: .separatorColor).opacity(0.35))
-                                        .frame(height: 1 / scale)
-                                }
-                                .padding(.horizontal, 8)
-                                .frame(height: WindowPickerMetrics.sectionHeaderHeight)
-                            }
-                            ForEach(minimizedIndices, id: \.self) { index in
+                            ForEach(state.windows.indices, id: \.self) { index in
                                 windowRow(index: index)
                             }
                         }
                     }
+                    .disabled(state.confirmingCloseAll || state.closingAll)
                     .onChange(of: state.selectedIndex) { _, index in
                         if let index { reader.scrollTo(index) }
                     }
@@ -315,7 +360,7 @@ struct WindowPickerView: View {
                 }
             }
         }
-        .padding(4)
+        .padding(WindowPickerMetrics.outerInset)
         .background(PickerSurfaceBackground(cornerRadius: 10, inWindowBackdrop: inWindowBackdrop))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
@@ -363,6 +408,7 @@ struct WindowPickerView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(!window.minimized && (!window.canMinimize || window.isFullScreen))
                     .help(window.minimized ? L10n.t("恢复窗口", "Restore Window") : L10n.t("最小化窗口", "Minimize Window"))
                     .accessibilityIdentifier("window-minimize-\(index)")
 
@@ -376,11 +422,11 @@ struct WindowPickerView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(state.closing.contains(window.element))
                     .help(state.closeHelp(window))
                     .accessibilityLabel(state.closeHelp(window))
                     .accessibilityIdentifier("window-close-\(index)")
                 }
+                .disabled(state.closing.contains(window.element))
             } else if index < 9 {
                 Text("\(index + 1)")
                     .font(.system(size: 10, design: .monospaced))
@@ -410,18 +456,13 @@ struct WindowPickerView: View {
 
     @ViewBuilder
     private func statusIndicator(for window: WindowRecord, selected: Bool) -> some View {
-        if window.minimized {
-            Image(systemName: "arrow.down.circle.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(selected ? Color(nsColor: .selectedMenuItemTextColor) : Color(nsColor: .systemOrange))
-        } else if window.isMain {
-            Circle()
-                .fill(selected ? Color(nsColor: .selectedMenuItemTextColor) : Color.accentColor)
-                .frame(width: 6, height: 6)
+        if window.minimized || window.isMain {
+            Image(systemName: window.minimized ? "diamond" : "checkmark")
+                .font(.system(size: window.minimized ? 9 : 12, weight: .semibold))
+                .foregroundStyle(selected ? Color(nsColor: .selectedMenuItemTextColor) : Color.primary)
+                .accessibilityHidden(true)
         } else {
-            Circle()
-                .strokeBorder(selected ? Color(nsColor: .selectedMenuItemTextColor).opacity(0.85) : Color.secondary.opacity(0.5), lineWidth: 1.2)
-                .frame(width: 6, height: 6)
+            Color.clear
         }
     }
 }
@@ -434,8 +475,9 @@ private final class PickerPanel: NSPanel {
 final class WindowPickerController: NSObject, NSWindowDelegate {
     var onChoose: ((WindowRecord) -> Void)?
     var onActivateAll: (([WindowRecord]) -> Void)?
-    var onToggleMinimize: ((WindowRecord) -> Void)?
-    var onCloseWindow: ((WindowRecord, @escaping (WindowActivator.CloseResult) -> Void) -> Void)?
+    var onMinimizeAll: (([WindowRecord]) -> Void)?
+    var onToggleMinimize: ((WindowRecord) -> Bool)?
+    var onCloseWindow: ((WindowRecord, Bool, @escaping (WindowActivator.CloseResult) -> Void) -> Void)?
     var onDismiss: (() -> Void)?
 
     var appearanceMode: AppAppearanceMode = .system {
@@ -515,8 +557,18 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
                 self?.onActivateAll?(all)
                 self?.onDismiss?()
             },
+            minimizeAll: { [weak self] targets in
+                guard !targets.isEmpty else { return }
+                self?.dismiss(notify: false)
+                self?.onMinimizeAll?(targets)
+                self?.onDismiss?()
+            },
+            closeAll: { [weak self, weak state] in
+                guard let state, let first = state.beginCloseAll() else { return }
+                self?.close(first, in: state)
+            },
             toggleMinimize: { [weak self, weak state] index, window in
-                self?.onToggleMinimize?(window)
+                guard self?.onToggleMinimize?(window) == true else { return }
                 if window.minimized {
                     self?.dismiss(notify: false)
                     self?.onDismiss?()
@@ -525,12 +577,8 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
                 }
             },
             closeWindow: { [weak self, weak state] _, window in
-                guard let callback = self?.onCloseWindow, state?.beginClose(window) == true else { return }
-                callback(window) { [weak self, weak state] result in
-                    guard let state, self?.state === state else { return }
-                    state.finishClose(window, result: result)
-                    if state.windows.isEmpty { self?.dismiss() }
-                }
+                guard let state else { return }
+                self?.close(window, in: state)
             }
         ).frame(width: frame.width, height: frame.height)
 
@@ -542,6 +590,17 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
             guard let self, let panel = self.panel else { return event }
             if event.type == .keyDown, panel.isKeyWindow {
+                if self.state?.confirmingCloseAll == true || self.state?.closingAll == true {
+                    if event.keyCode == 53 {
+                        if self.state?.confirmingCloseAll == true {
+                            self.state?.confirmingCloseAll = false
+                        } else {
+                            self.dismiss()
+                        }
+                        return nil
+                    }
+                    return event
+                }
                 switch event.keyCode {
                 case 53:
                     self.dismiss()
@@ -575,6 +634,18 @@ final class WindowPickerController: NSObject, NSWindowDelegate {
             self?.dismissIfOutside($0)
         }
         panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func close(_ window: WindowRecord, in state: WindowPickerState) {
+        guard self.state === state, let callback = onCloseWindow, state.beginClose(window) else { return }
+        callback(window, state.closingAll) { [weak self, weak state] result in
+            guard let self, let state, self.state === state else { return }
+            if let next = state.finishClose(window, result: result) {
+                self.close(next, in: state)
+            } else if state.windows.isEmpty {
+                self.dismiss()
+            }
+        }
     }
 
     func dismiss(notify: Bool = true) {

@@ -64,6 +64,25 @@ enum WindowActivator {
         case closed, unsupported, unconfirmed
     }
 
+    // A save sheet may appear on a different window from the one just closed.
+    // Stop before issuing another close if the app needs a response.
+    static func canContinueClosing(pid: pid_t, target: AXUIElement) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        guard let windows = AX.value(app, kAXWindowsAttribute) as? [AXUIElement],
+              windows.contains(where: { CFEqual($0, target) }) else { return false }
+        for window in windows {
+            if AX.value(window, kAXModalAttribute) as? Bool == true
+                || AX.string(window, kAXRoleAttribute) == kAXSheetRole
+                || AX.isFilePanel(identifier: AX.string(window, kAXIdentifierAttribute))
+                // Native AppKit sheets may only appear in AXChildren.
+                || AX.children(window).contains(where: { AX.string($0, kAXRoleAttribute) == kAXSheetRole }) {
+                return false
+            }
+        }
+        return true
+    }
+
     static func requestClose(window: WindowRecord) -> Bool {
         let target = window.element
         let button: AXUIElement?

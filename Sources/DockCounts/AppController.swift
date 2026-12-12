@@ -716,40 +716,35 @@ final class AppController: NSObject, ObservableObject {
         picker.onActivateAll = { [weak self] allWindows in
             guard let self else { return }
             WindowActivator.activateAll(pid: fallbackPID, windows: allWindows)
-            let now = Date()
-            for pid in pids {
-                if let cached = self.windowCache.windows(pid: pid, at: now) {
-                    self.windowCache.record(
-                        pid: pid,
-                        windows: cached.map {
-                            WindowRecord(
-                                element: $0.element,
-                                title: $0.title,
-                                minimized: false,
-                                isMain: $0.isMain,
-                                pid: $0.pid,
-                                isFullScreen: $0.isFullScreen,
-                                canMinimize: $0.canMinimize
-                            )
-                        },
-                        at: now
-                    )
-                }
-            }
+            // Refresh from AX instead of assuming every restore succeeded.
             self.inventoryRevision += 1
             self.nextInventoryPoll = .distantPast
+        }
+
+        picker.onMinimizeAll = { [weak self] targets in
+            guard let self else { return }
+            self.inventoryWorker.async {
+                let minimized = targets.filter { WindowActivator.minimize(window: $0) }.count
+                DiagnosticLog.shared.record("minimizeAll pid=\(fallbackPID) attempted=\(targets.count) succeeded=\(minimized)")
+                DispatchQueue.main.async {
+                    self.inventoryRevision += 1
+                    self.nextInventoryPoll = .distantPast
+                    self.refresh(force: true)
+                }
+            }
         }
 
         picker.onToggleMinimize = { [weak self] window in
-            guard let self else { return }
+            guard let self else { return false }
             let targetPID = window.pid != 0 ? window.pid : fallbackPID
-            _ = WindowActivator.toggleMinimize(pid: targetPID, window: window)
+            let changed = WindowActivator.toggleMinimize(pid: targetPID, window: window)
             self.inventoryRevision += 1
             self.nextInventoryPoll = .distantPast
             self.refresh(force: true)
+            return changed
         }
 
-        picker.onCloseWindow = { [weak self] window, completion in
+        picker.onCloseWindow = { [weak self] window, batch, completion in
             guard let self else { return }
             let pid = window.pid != 0 ? window.pid : fallbackPID
             let finish: (WindowActivator.CloseResult) -> Void = { [weak self] result in
@@ -767,6 +762,9 @@ final class AppController: NSObject, ObservableObject {
                 }
             }
             self.inventoryWorker.async {
+                if batch && !WindowActivator.canContinueClosing(pid: pid, target: window.element) {
+                    return finish(.unconfirmed)
+                }
                 guard WindowActivator.requestClose(window: window) else { return finish(.unsupported) }
                 // A successful AXPress may just have presented a save confirmation.
                 self.inventoryWorker.asyncAfter(deadline: .now() + 0.35) {

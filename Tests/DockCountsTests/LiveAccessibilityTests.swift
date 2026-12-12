@@ -49,10 +49,12 @@ final class LiveAccessibilityTests: XCTestCase {
         try XCTSkipUnless(fixture.bundleIdentifier == "io.github.whdichrn.DockCountsFixture")
         let windows = try XCTUnwrap(AX.windows(pid: pid))
         let target = try XCTUnwrap(windows.first { $0.title == "DockCounts Test Alpha" })
+        XCTAssertTrue(WindowActivator.canContinueClosing(pid: pid, target: target.element))
         XCTAssertEqual(WindowActivator.confirmClose(window: target, pid: pid), .unconfirmed)
         XCTAssertTrue(WindowActivator.requestClose(window: target))
         RunLoop.current.run(until: Date().addingTimeInterval(0.35))
         XCTAssertEqual(WindowActivator.confirmClose(window: target, pid: pid), .closed)
+        XCTAssertFalse(WindowActivator.canContinueClosing(pid: pid, target: target.element))
         XCTAssertEqual(AX.windows(pid: pid)?.count, windows.count - 1)
     }
 
