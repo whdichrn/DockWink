@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
-  <!-- Stacked windows + lower-right count dot aligned with macOS SF Symbols weight -->
-  <path d="M 3.0 11.4 V 4.8 A 1.8 1.8 0 0 1 4.8 3.0 H 12.6"
-        fill="none" stroke="#000" stroke-width="1.55" stroke-linecap="round"/>
-  <path d="M 11.0 15.2 H 7.4 A 1.6 1.6 0 0 1 5.8 13.6 V 7.4 A 1.6 1.6 0 0 1 7.4 5.8 H 14.4 A 1.6 1.6 0 0 1 16.0 7.4 V 10.6"
-        fill="none" stroke="#000" stroke-width="1.55" stroke-linecap="round"/>
-  <circle cx="15.1" cy="14.5" r="2.65" fill="#000"/>
+<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" color="#000">
+  <path d="M3.7 11.2H3Q1.5 11.2 1.5 13V15.3Q1.5 17.3 3.5 17.3H16.5Q18.5 17.3 18.5 15.3V13Q18.5 11.2 17 11.2H16.3M8.7 14.6H11.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="rotate(-11 10 7)">
+    <rect x="4.9" y="2.2" width="10.2" height="9.6" rx="2.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M8 5.9V8.1M12.5 5.9L11.2 6.9L12.5 7.9" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>
