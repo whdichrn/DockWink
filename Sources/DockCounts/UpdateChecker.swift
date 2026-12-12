@@ -111,7 +111,7 @@ final class UpdateChecker: ObservableObject, @unchecked Sendable {
             timeoutInterval: 10
         )
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("DockCounts", forHTTPHeaderField: "User-Agent")
+        request.setValue("DockWink", forHTTPHeaderField: "User-Agent")
         return try await URLSession.shared.data(for: request)
     }
 

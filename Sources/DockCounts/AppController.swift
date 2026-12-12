@@ -18,7 +18,7 @@ final class AppController: NSObject, ObservableObject {
             }
             if oldValue.language != preferences.language {
                 L10n.currentLanguage = preferences.language
-                settingsWindow?.title = L10n.t("DockCounts 设置", "DockCounts Settings", preferences.language)
+                settingsWindow?.title = L10n.t("DockWink 设置", "DockWink Settings", preferences.language)
             }
             if !preferences.enabled || !preferences.windowSelectionEnabled {
                 picker.dismiss(notify: false)
@@ -65,8 +65,8 @@ final class AppController: NSObject, ObservableObject {
     private let badges = BadgeController()
     private let clicks = ClickInterceptor()
     private let switchEnhancer = AppSwitchEnhancer()
-    private let geometryWorker = DispatchQueue(label: "DockCounts.dockGeometry", qos: .userInteractive)
-    private let inventoryWorker = DispatchQueue(label: "DockCounts.windowInventory", qos: .userInitiated)
+    private let geometryWorker = DispatchQueue(label: "DockWink.dockGeometry", qos: .userInteractive)
+    private let inventoryWorker = DispatchQueue(label: "DockWink.windowInventory", qos: .userInitiated)
     private var timer: Timer?
     private var currentTimerInterval: TimeInterval = 0
     private var geometryBusy = false
@@ -168,7 +168,7 @@ final class AppController: NSObject, ObservableObject {
                 backing: .buffered,
                 defer: false
             )
-            window.title = L10n.t("DockCounts 设置", "DockCounts Settings", preferences.language)
+            window.title = L10n.t("DockWink 设置", "DockWink Settings", preferences.language)
             window.collectionBehavior = [.fullScreenNone]
             window.standardWindowButton(.miniaturizeButton)?.isHidden = true
             window.standardWindowButton(.zoomButton)?.isHidden = true
@@ -182,7 +182,7 @@ final class AppController: NSObject, ObservableObject {
             resizeSettingsWindow(animated: false)
             window.center()
         } else {
-            settingsWindow?.title = L10n.t("DockCounts 设置", "DockCounts Settings", preferences.language)
+            settingsWindow?.title = L10n.t("DockWink 设置", "DockWink Settings", preferences.language)
             settingsWindow?.appearance = preferences.appearanceMode.nsAppearance
             resizeSettingsWindow(animated: false)
         }

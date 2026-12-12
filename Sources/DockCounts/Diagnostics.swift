@@ -26,7 +26,7 @@ final class DiagnosticFiles {
         guard fm.fileExists(atPath: folder.path) else { return [] }
         return try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             .filter { url in
-                guard url.lastPathComponent.wholeMatch(of: #/DockCounts-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.log/#) != nil else { return false }
+                guard url.lastPathComponent.wholeMatch(of: #/DockWink-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.log/#) != nil else { return false }
                 let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
                 return values.isRegularFile == true && values.isSymbolicLink != true
             }.sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -39,7 +39,7 @@ final class DiagnosticFiles {
 
     func prune(at now: Date) throws {
         current = nil
-        let oldest = "DockCounts-" + clock.string(from: now.addingTimeInterval(-6 * 86400)).prefix(10)
+        let oldest = "DockWink-" + clock.string(from: now.addingTimeInterval(-6 * 86400)).prefix(10)
         var remaining = capacity
         for file in try files().reversed() {
             let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
@@ -53,7 +53,7 @@ final class DiagnosticFiles {
 
     func append(_ message: String, at now: Date) throws {
         let timestamp = clock.string(from: now)
-        let prefix = "DockCounts-" + timestamp.prefix(10) + "-"
+        let prefix = "DockWink-" + timestamp.prefix(10) + "-"
         let data = Data("\(timestamp) \(message)\n".utf8)
         guard data.count <= segmentLimit else { return }
         if current?.lastPathComponent.hasPrefix(prefix) != true || size + data.count > segmentLimit {
@@ -94,9 +94,9 @@ final class DiagnosticFiles {
 
 final class DiagnosticLog {
     static let shared = DiagnosticLog()
-    private let queue = DispatchQueue(label: "DockCounts.diagnostics", qos: .utility)
+    private let queue = DispatchQueue(label: "DockWink.diagnostics", qos: .utility)
     private let files = DiagnosticFiles(folder: FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/DockCounts", isDirectory: true))
+        .appendingPathComponent("Library/Logs/DockWink", isDirectory: true))
     private var enabled = false
     private var last = [String: String]()
     private var cleanup: DispatchSourceTimer?

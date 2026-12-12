@@ -112,7 +112,7 @@ struct SettingsView: View {
                         .resizable()
                         .frame(width: 40, height: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("DockCounts")
+                        Text("DockWink")
                             .font(.system(size: 14.5, weight: .bold))
                         HStack(spacing: 6) {
                             Circle()
@@ -471,7 +471,7 @@ struct SettingsView: View {
                 .frame(width: 72, height: 72)
 
             VStack(spacing: 4) {
-                Text("DockCounts")
+                Text("DockWink")
                     .font(.system(size: 20, weight: .bold))
                 Text(L10n.t("版本 \(ProjectLinks.version)", "Version \(ProjectLinks.version)", lang))
                     .font(.system(size: 11.5, weight: .medium))

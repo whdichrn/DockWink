@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ "${DOCKCOUNTS_TEST_MENU:-0}" == "1" ]] && pgrep -x DockCounts >/dev/null; then
-    printf 'Quit DockCounts before running the menu integration test.\n' >&2
+if [[ "${DOCKCOUNTS_TEST_MENU:-0}" == "1" ]] && pgrep -x '(DockCounts|DockWink)' >/dev/null; then
+    printf 'Quit DockWink or DockCounts before running the menu integration test.\n' >&2
     exit 1
 fi
 fixture_dir="$(mktemp -d /tmp/DockCountsLive.XXXXXX)"
@@ -41,7 +41,7 @@ fi
 DOCKCOUNTS_LIVE_TESTS=1 swift test --filter LiveAccessibilityTests/testFixtureWindowInventoryAndDockMapping
 if [[ "${DOCKCOUNTS_TEST_MENU:-0}" == "1" ]]; then
     scripts/build-app.sh debug
-    dist/DockCounts.app/Contents/MacOS/DockCounts --smoke-menu io.github.whdichrn.DockCountsFixture &
+    dist/DockWink.app/Contents/MacOS/DockWink --smoke-menu io.github.whdichrn.DockCountsFixture &
     test_app_pid=$!
     sleep 1
     DOCKCOUNTS_LIVE_TESTS=1 swift test --filter LiveAccessibilityTests/testFixtureWindowInventoryAndDockMapping

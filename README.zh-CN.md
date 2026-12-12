@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="Sources/DockCounts/Resources/AppIcon.png" width="112" height="112" alt="DockCounts Icon">
+  <img src="Sources/DockCounts/Resources/AppIcon.png" width="112" height="112" alt="DockWink Icon">
 </p>
 
-<h1 align="center">DockCounts</h1>
+<h1 align="center">DockWink</h1>
+
+<p align="center"><strong>Your Dock, with better window control.</strong></p>
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a>
@@ -13,14 +15,14 @@
 </p>
 
 <p align="center">
-  <img src="assets/showcase.png" width="840" alt="DockCounts 浅色与深色桌面液态玻璃程序坞、角标与窗口选择菜单">
+  <img src="assets/showcase.png" width="840" alt="DockWink 浅色与深色桌面液态玻璃程序坞、角标与窗口选择菜单">
 </p>
 
 ---
 
 ## 解决什么痛点
 
-| 原生 macOS 痛点 | DockCounts 效果 |
+| 原生 macOS 痛点 | DockWink 效果 |
 | --- | --- |
 | 多个窗口缩进 Dock 图标，看不出开了几个、哪些已最小化 | **清晰 `a↓b` 角标**：已最小化数 `↓b` 有最小化即始终显示，总窗口数 `a` 支持 `自动 / 始终显示 / 不显示`（默认「自动」呈 `1`、`3`、`3↓1`，全部最小化时省略总数呈 `↓1`、`↓3`） |
 | 点按 Dock 多窗口行为模糊，点按前台单窗口没反应 | **Dock 点按增强**：多窗口直出选窗菜单（支持 `1–9` 快捷键与悬停关/藏），前台单窗口再次点按即最小化；菜单已开时再点同一图标可按开关选择执行原生恢复/切回或仅关闭菜单 |
@@ -36,10 +38,12 @@
 
 ## 下载与安装
 
+**从 DockCounts 升级** 请先退出旧版，将 `/Applications/DockCounts.app` 改名为 `DockWink.app`，再用新版覆盖。两者共用应用标识和设置，请仅保留一份。升级后请检查辅助功能权限和登录项。
+
 1. 前往 [GitHub Releases](https://github.com/whdichrn/DockCounts/releases) 下载最新通用版 ZIP 压缩包（支持 Apple Silicon 与 Intel，系统要求 macOS 15+）。
-2. 解压后将 `DockCounts.app` 拖入 `/Applications`（应用程序）目录并启动。
-3. 在 **系统设置 → 隐私与安全性 → 辅助功能** 中允许 `DockCounts`。
-   > **提示**：公开下载包使用 ad-hoc 签名，跨版本覆盖升级后若系统提示未授权，请在辅助功能列表中移除旧记录并重新勾选 `/Applications/DockCounts.app`。从源码本地构建时脚本会自动使用本机开发证书签名，后续更新无需重复授权。
+2. 解压后将 `DockWink.app` 拖入 `/Applications`（应用程序）目录并启动。
+3. 在 **系统设置 → 隐私与安全性 → 辅助功能** 中允许 `DockWink`。
+   > **提示**：公开下载包使用 ad-hoc 签名，跨版本覆盖升级后若系统提示未授权，请在辅助功能列表中移除旧记录并重新勾选 `/Applications/DockWink.app`。从源码本地构建时脚本会自动使用本机开发证书签名，后续更新无需重复授权。
 4. 可按需在 **系统设置 → 桌面与程序坞** 中开启「将窗口最小化至应用程序图标」。
 
 ## 构建与测试
@@ -60,7 +64,7 @@ DOCKCOUNTS_UNIVERSAL=1 scripts/build-app.sh
 scripts/generate-icons.sh
 ```
 
-需要真实桌面会话与辅助功能权限的集成测试（运行前请先退出已有 `DockCounts`）：
+需要真实桌面会话与辅助功能权限的集成测试（运行前请先退出已有 `DockWink`）：
 
 ```sh
 DOCKCOUNTS_TEST_MENU=1 scripts/test-live.sh
@@ -72,7 +76,7 @@ DOCKCOUNTS_TEST_MENU=1 scripts/test-live.sh
 - 在 **外观 → Dock 角标 → 统计范围** 里选择所需范围。**当前桌面**以 Dock 所在显示器的活动桌面为准，共用桌面时覆盖整个活动桌面。**当前显示器**也包含该显示器上的其他桌面。默认的 **所有窗口**覆盖全部显示器和桌面。
 - 角标统计使用辅助功能接口和只读的 WindowServer 元数据。macOS 私有 Spaces 接口不可用时，角标统计各应用通过辅助功能报告的窗口。部分应用提供的窗口信息有限，跨桌面统计可能不完整。
 - `scripts/build-app.sh` 会优先自动使用本机钥匙串中可用的 `Developer ID Application` / `Apple Development` / `DockCounts` 代码签名证书（也可通过 `DOCKCOUNTS_SIGN_IDENTITY` 指定，传 `-` 强制 ad-hoc）；CI 与无证书环境自动回退到 ad-hoc 签名。
-- **本机诊断**可在「通用」中开启。记录应用标识、进程号、计数和操作结果，省略窗口标题、文档路径与内容。日志位于 `~/Library/Logs/DockCounts`，最多保留 7 个 UTC 自然日和 20 MB，可从设置中打开目录或清除日志。
+- **本机诊断**可在「通用」中开启。记录应用标识、进程号、计数和操作结果，省略窗口标题、文档路径与内容。日志位于 `~/Library/Logs/DockWink`，最多保留 7 个 UTC 自然日和 20 MB，可从设置中打开目录或清除日志。
 
 ## License
 

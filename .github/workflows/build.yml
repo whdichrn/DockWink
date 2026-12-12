@@ -13,5 +13,5 @@ jobs:
         run: scripts/build-app.sh
       - name: Verify bundle signature and deployment target
         run: |
-          codesign --verify --strict dist/DockCounts.app
-          /usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' dist/DockCounts.app/Contents/Info.plist
+          codesign --verify --strict dist/DockWink.app
+          /usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' dist/DockWink.app/Contents/Info.plist
