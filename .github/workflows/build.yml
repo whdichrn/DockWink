@@ -9,9 +9,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit tests (no Accessibility permission required)
         run: swift test
-      - name: Build macOS application
-        run: scripts/build-app.sh
-      - name: Verify bundle signature and deployment target
-        run: |
-          codesign --verify --strict dist/DockWink.app
-          /usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' dist/DockWink.app/Contents/Info.plist
+      - name: Build universal macOS application
+        env:
+          DOCKCOUNTS_UNIVERSAL: "1"
+          DOCKCOUNTS_SIGN_IDENTITY: "-"
+        run: scripts/build-app.sh release
+      - name: Verify both architectures, deployment targets, signature and resources
+        run: scripts/verify-universal.sh
