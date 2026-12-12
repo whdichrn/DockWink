@@ -11,32 +11,40 @@
 </p>
 
 <p align="center">
-  Upgrade your macOS Dock &amp; <code>⌘Tab</code> workflow: clean per-app window badges, click-to-pick window switcher, repeat-click minimize for active single windows, and automatic restore or reopen on <code>⌘Tab</code>.
+  See window counts in the Dock, click an icon to choose a window, and bring minimized windows back with <code>⌘Tab</code>.
 </p>
 
 <p align="center">
-  <img src="assets/showcase.png" width="840" alt="DockWink in Light and Dark macOS desktops showing Liquid Glass Dock badges and window picker">
+  <img src="assets/showcase.png" width="800" alt="The light Notes menu shows row actions and the dark Preview menu shows bulk actions. Their Dock badges read 4↓1 and 4↓2.">
 </p>
 
 ---
 
-## Why DockWink
+## Three independent controls
 
-| Native macOS Friction | How DockWink Helps |
-| --- | --- |
-| Minimized and stacked windows disappear behind a single Dock icon | **Clean count badges** (`1`, `3`, `3↓1`, `↓3`) always highlight minimized windows (`↓b`), while showing total count `a` via `Auto / Always / Hide` (`Auto` omits redundant `a` when all windows are minimized) |
-| Clicking a multi-window Dock icon offers no quick picker; clicking the front single window does nothing | **Dock Click Enhancement** pops up a window menu (`1–9` shortcuts, hover minimize/close), minimizes a frontmost single window on repeat click, and lets you configure whether re-clicking an open menu triggers native Dock behavior or simply dismisses it |
-| `⌘Tab` to an all-minimized or zero-window app updates only the menu bar | **`⌘Tab` Switch Enhancement** unminimizes single-window apps (or opens a centered picker / restores the latest window for multiple minimized windows) and triggers native Dock `reopen` for regular apps with zero windows |
+The menu bar and Settings share the same switches. Pause DockWink or turn off a feature without losing your choices.
 
-## Features
+| Feature | Settings tab | What it does |
+| --- | --- | --- |
+| **Dock Badges** | Dock | Count windows and show how many are minimized. Choose Current Desktop, Current Display or All Windows. |
+| **Dock Click** | Dock | Click an icon to open the Window Menu. Click the active app’s Dock icon to minimize its only window, even with the menu turned off. |
+| **⌘Tab** | ⌘Tab | When all windows are minimized, restore a single window automatically. For multiple windows, show the centered Window Menu or restore the most recent window. Optionally ask apps with no windows to open one. |
 
-- **Window menu** opens when you click a multi-window Dock icon. Select a window with the arrow keys or `1–9`. A checkmark marks the main window and an outlined diamond marks a minimized window. Hover over a row to minimize, restore or close it. Hover over the app name for **Show All**, **Minimize All** or **Close All**. Closing all requires confirmation and stops if a window needs attention.
-- **`⌘Tab` Switch Enhancement**: Automatically restores minimized windows when switching via `⌘Tab` (showing a centered picker or restoring the most recent window when multiple exist), and triggers a new window via Dock `AXPress` for regular apps with zero windows — guarded by `activeSpaceDidChange` and on-screen window checks to avoid false triggers across Spaces.
-- **Clear `a↓b` Dock Badges**: Minimized count (`↓b`) always appears whenever minimized windows exist; total count `a` is independently configurable (`Auto` / `Always` / `Hide`), where `Auto` displays `a` whenever visible windows remain (`1`, `3`, `3↓1`) and trims to `↓b` when every window is minimized (`↓1`, `↓3`). Available across 4 native styles (`Liquid Glass`, `Soft Frosted`, `High Contrast`, `Accent Color`) and two sizes (`Compact`, `Standard`).
-- **Appearance** lets you choose System, Light or Dark independently for the app, window menu and Dock badges. Upgrading from 0.6.x keeps your previous appearance for all three. Switch between English and Simplified Chinese without restarting.
-- **Lightweight, Local-First & Manual Update Check**: Native `.menu` menu bar extra; the `CGEventTap` listener only runs fast local hit-testing and leaves right-clicks, modifier-clicks, and drags (> 5 pt) untouched. Zero screen capture, zero telemetry, and zero background requests — GitHub Releases is queried only when you click **Check for Updates**.
+## Window Menu
+
+Dock Click and ⌘Tab share the same Window Menu. By default, clicking a Dock icon shows the menu for apps with multiple windows. Choose **Any Window** to include single windows. Click the same icon again to run the system default action or simply dismiss the menu.
+
+- Use the arrow keys and Return or press `1–9` to select a window. A checkmark marks the main window and an outlined diamond marks a minimized window.
+- Hover over a row to minimize, restore or close it. Hover over the app name for **Show All**, **Minimize All** or **Close All**. Closing all requires confirmation and stops if a window needs attention.
+- Preview the Window Menu and Dock Badges in **Appearance**. Choose System, Light or Dark independently for DockWink, the Window Menu and Dock Badges.
+
+## Reading a badge
+
+In the example above, Notes shows `4↓1` for four windows with one minimized. Preview shows `4↓2` for four windows with two minimized. The minimized count appears whenever an app has minimized windows. Set **Total Count** to Auto, Always or Hide. Auto shows only `↓4` when all four are minimized. Customize style, size and opacity in **Appearance**.
 
 ## Installation
+
+This guide covers DockWink. If the latest release is still named DockCounts, follow its installation instructions or build DockWink from source.
 
 **Upgrading from DockCounts** Quit the old app, rename `/Applications/DockCounts.app` to `DockWink.app`, then replace it with the new version. Both names share the same bundle ID and preferences. Keep a single copy and check Accessibility and Login Items after upgrading.
 
@@ -59,12 +67,13 @@ scripts/build-app.sh
 
 # Or build Apple Silicon + Intel universal binary
 DOCKCOUNTS_UNIVERSAL=1 scripts/build-app.sh
+scripts/verify-universal.sh
 
 # 3. Regenerate icon and menu bar template assets from SVG (requires librsvg)
 scripts/generate-icons.sh
 ```
 
-Desktop integration tests requiring an active desktop session and Accessibility permissions (quit any running `DockWink` instance first):
+Integration tests need Accessibility permission. Quit DockWink and use a regular desktop with the Dock visible.
 
 ```sh
 DOCKCOUNTS_TEST_MENU=1 scripts/test-live.sh
@@ -72,11 +81,13 @@ DOCKCOUNTS_TEST_MENU=1 scripts/test-live.sh
 
 ## Architecture & Privacy Boundaries
 
+- DockWink takes no screenshots, collects no telemetry and makes no background network requests. It queries GitHub Releases when you click **Check for Updates**.
+- Dock Click leaves right-clicks, modified clicks and drags to macOS. ⌘Tab checks for desktop changes and visible windows before asking an app to open a new window.
 - Apple’s `NSDockTile` only allows an app to badge its own Dock icon; `DockWink` renders mouse-transparent `NSPanel` overlays positioned from Accessibility Dock item coordinates.
-- Configure badge counts under **Appearance → Dock Badges → Count Scope**. **Current Desktop** follows the active Space on the display containing the Dock (the entire active desktop when displays share Spaces). **Current Display** includes that display's inactive Spaces. **All Windows** is the default and covers all displays and Spaces.
+- Configure badge counts under **Dock → Dock Badges → Count Scope**. **Current Desktop** follows the active Space on the display containing the Dock (the entire active desktop when displays share Spaces). **Current Display** includes that display's inactive Spaces. **All Windows** is the default and covers all displays and Spaces.
 - Badge counts use Accessibility and read-only WindowServer metadata. When the private macOS Space APIs are unavailable, badges use the windows each app reports over Accessibility. Some apps expose only partial window data, so counts across Spaces may be incomplete.
 - `scripts/build-app.sh` prefers an installed `Developer ID Application`, `Apple Development`, or `DockCounts` certificate in your Keychain (override via `DOCKCOUNTS_SIGN_IDENTITY`, pass `-` to force ad-hoc) and automatically falls back to ad-hoc signing in CI.
-- **Local diagnostics** are opt-in in General. Logs include bundle identifiers, process IDs, counts, and action outcomes. They omit window titles, document paths, and contents. The app keeps up to seven UTC calendar days and 20 MB in `~/Library/Logs/DockWink`. You can open the folder or clear the logs in Settings.
+- Enable local logs under **General → Diagnostics**. Logs include bundle identifiers, process IDs, counts, and action outcomes. They omit window titles, document paths, and contents. The app keeps up to seven UTC calendar days and 20 MB in `~/Library/Logs/DockWink`. You can open the folder or clear the logs in Settings.
 
 ## License
 
