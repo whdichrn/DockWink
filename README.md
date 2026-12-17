@@ -20,7 +20,7 @@
 
 ---
 
-## Three independent controls
+## Four independent controls
 
 The menu bar and Settings share the same switches. Pause DockWink or turn off a feature without losing your choices.
 
@@ -28,6 +28,7 @@ The menu bar and Settings share the same switches. Pause DockWink or turn off a 
 | --- | --- | --- |
 | **Dock Badges** | Dock | Count windows and show how many are minimized. Choose Current Desktop, Current Display or All Windows. |
 | **Dock Click** | Dock | Click an icon to open the Window Menu. Click the active app’s Dock icon to minimize its only window, even with the menu turned off. |
+| **Pin Dock** | Dock | Keep a bottom Dock on your chosen display in multi-monitor setups. Hold `⌥` at another screen’s bottom edge to move and re-pin it there. |
 | **⌘Tab** | ⌘Tab | When all windows are minimized, restore a single window automatically. For multiple windows, show the centered Window Menu or restore the most recent window. Optionally ask apps with no windows to open one. |
 
 ## Window Menu
@@ -81,6 +82,7 @@ DOCKCOUNTS_TEST_MENU=1 scripts/test-live.sh
 
 - DockWink takes no screenshots, collects no telemetry and makes no background network requests. It queries GitHub Releases when you click **Check for Updates**.
 - Dock Click leaves right-clicks, modified clicks and drags to macOS. ⌘Tab checks for desktop changes and visible windows before asking an app to open a new window.
+- Pin Dock runs a lightweight mouse-move event tap only when multiple displays are connected and the Dock is at the bottom, stays dormant on single displays or left/right Docks, and preserves crossing between vertically stacked displays.
 - Apple’s `NSDockTile` only allows an app to badge its own Dock icon; `DockWink` renders mouse-transparent `NSPanel` overlays positioned from Accessibility Dock item coordinates.
 - Configure badge counts under **Dock → Dock Badges → Count Scope**. **Current Desktop** follows the active Space on the display containing the Dock (the entire active desktop when displays share Spaces). **Current Display** includes that display's inactive Spaces. **All Windows** is the default and covers all displays and Spaces.
 - Badge counts use Accessibility and read-only WindowServer metadata. When the private macOS Space APIs are unavailable, badges use the windows each app reports over Accessibility. Some apps expose only partial window data, so counts across Spaces may be incomplete.
