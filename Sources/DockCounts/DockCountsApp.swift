@@ -76,6 +76,7 @@ struct StatusMenuView: View {
         Divider()
         Toggle(lang.dockBadges, isOn: $controller.preferences.badgesEnabled)
         Toggle(lang.dockClick, isOn: $controller.preferences.dockClickEnabled)
+        Toggle(lang.dockPin, isOn: $controller.preferences.dockPinEnabled)
         Toggle(lang.cmdTab, isOn: $controller.preferences.cmdTabEnabled)
         Divider()
         Button(L10n.t("设置…", "Settings…", lang)) { controller.showSettings() }

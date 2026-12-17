@@ -300,4 +300,41 @@ final class PreferencesTests: XCTestCase {
             XCTAssertEqual(store.load(), AppPreferences())
         }
     }
+
+    func testDockPinPreferencesDefaultsPersistenceAndServiceFlag() {
+        var prefs = AppPreferences()
+        XCTAssertFalse(prefs.dockPinEnabled)
+        XCTAssertEqual(prefs.dockPinTarget, .primary)
+        XCTAssertTrue(prefs.dockPinMoveWithOption)
+        XCTAssertFalse(prefs.needsDockPin)
+
+        // Pin Dock alone keeps needsAnyService active even when Badges, Click and Cmd+Tab are disabled.
+        prefs.badgesEnabled = false
+        prefs.dockClickEnabled = false
+        prefs.cmdTabEnabled = false
+        prefs.dockPinEnabled = true
+        XCTAssertFalse(prefs.needsDock)
+        XCTAssertFalse(prefs.needsCmdTabEnhancer)
+        XCTAssertTrue(prefs.needsDockPin)
+        XCTAssertTrue(prefs.needsAnyService)
+
+        withStore { store, defaults in
+            let fp = DisplayFingerprint(uuid: "UUID-EXT", vendor: 1552, model: 44606, serial: 42, name: "Studio Display")
+            var saved = AppPreferences()
+            saved.dockPinEnabled = true
+            saved.dockPinTarget = .display(fp)
+            saved.dockPinMoveWithOption = false
+            store.save(saved)
+
+            let reloaded = PreferencesStore(defaults: defaults).load()
+            XCTAssertEqual(reloaded, saved)
+
+            // Legacy JSON missing dockPin keys safely defaults dockPin off / primary / option=true.
+            defaults.set(Data(#"{"enabled":true,"badgesEnabled":true}"#.utf8), forKey: PreferencesStore.key)
+            let legacy = PreferencesStore(defaults: defaults).load()
+            XCTAssertFalse(legacy.dockPinEnabled)
+            XCTAssertEqual(legacy.dockPinTarget, .primary)
+            XCTAssertTrue(legacy.dockPinMoveWithOption)
+        }
+    }
 }

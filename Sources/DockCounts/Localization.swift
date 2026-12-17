@@ -67,6 +67,7 @@ extension AppLanguage {
     var enableDockWink: String { L10n.t("启用 DockWink", "Enable DockWink", self) }
     var dockBadges: String { L10n.t("Dock 角标", "Dock Badges", self) }
     var dockClick: String { L10n.t("Dock 点按", "Dock Click", self) }
+    var dockPin: String { L10n.t("固定 Dock", "Pin Dock", self) }
     var cmdTab: String { L10n.t("⌘Tab 切换", "⌘Tab", self) }
     var windowMenu: String { L10n.t("窗口菜单", "Window Menu", self) }
     var showWindowMenu: String { L10n.t("显示窗口菜单", "Show Window Menu", self) }

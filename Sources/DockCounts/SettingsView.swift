@@ -53,6 +53,10 @@ struct SettingsView: View {
         .onChange(of: controller.preferences.badgesEnabled) { _, _ in scheduleResize(animated: true) }
         .onChange(of: controller.preferences.badgeWindowScope) { _, _ in scheduleResize(animated: true) }
         .onChange(of: controller.badgeWindowScopesAvailable) { _, _ in scheduleResize(animated: true) }
+        .onChange(of: controller.preferences.dockPinEnabled) { _, _ in scheduleResize(animated: true) }
+        .onChange(of: controller.connectedDisplays) { _, _ in scheduleResize(animated: true) }
+        .onChange(of: controller.dockOrientation) { _, _ in scheduleResize(animated: true) }
+        .onChange(of: controller.currentDockDisplayID) { _, _ in scheduleResize(animated: true) }
         .onChange(of: controller.preferences.language) { _, _ in scheduleResize(animated: true) }
     }
 
@@ -330,6 +334,93 @@ struct SettingsView: View {
                 }
                 .disabled(!prefs.dockClickEnabled)
             }
+            SettingsCard {
+                toggleRow(lang.dockPin, $controller.preferences.dockPinEnabled, id: "dock-pin-enabled", symbol: "pin")
+                SettingsDivider()
+                Group {
+                    SettingsRow {
+                        let title = L10n.t("固定显示器", "Pinned Display", lang)
+                        Text(title)
+                        Spacer()
+                        Picker(title, selection: $controller.preferences.dockPinTarget) {
+                            Text(L10n.t("主显示器", "Primary Display", lang))
+                                .tag(DockPinTarget.primary)
+                            ForEach(controller.connectedDisplays) { display in
+                                let label = display.isPrimary
+                                    ? "\(display.fingerprint.name)\(L10n.t("（主）", " (Primary)", lang))"
+                                    : display.fingerprint.name
+                                Text(label).tag(DockPinTarget.display(display.fingerprint))
+                            }
+                            if case .display(let fp) = prefs.dockPinTarget,
+                               DockPinDisplay.resolve(target: prefs.dockPinTarget, in: controller.connectedDisplays) == nil {
+                                Text("\(fp.name)\(L10n.t("（未连接）", " (Disconnected)", lang))")
+                                    .tag(DockPinTarget.display(fp))
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 200)
+                        .accessibilityIdentifier("dock-pin-target")
+                    }
+                    SettingsDivider()
+                    toggleRow(
+                        L10n.t("按住 ⌥ 移至其他屏幕底部以重新固定", "Hold ⌥ at another screen’s bottom to move & re-pin", lang),
+                        $controller.preferences.dockPinMoveWithOption,
+                        id: "dock-pin-move-option"
+                    )
+                }
+                .disabled(!prefs.dockPinEnabled)
+                hint(dockPinHint(lang: lang, moveWithOption: prefs.dockPinMoveWithOption))
+            }
+        }
+    }
+
+    private func dockPinHint(lang: AppLanguage, moveWithOption: Bool) -> String {
+        switch controller.dockPinStatus {
+        case .disabled:
+            return L10n.t(
+                "在多显示器下防止光标碰到其他屏幕底部时误触发 Dock 切换。",
+                "Prevents the Dock from jumping when the pointer touches another screen’s bottom edge.",
+                lang
+            )
+        case .singleDisplay:
+            return L10n.t(
+                "当前仅连接 1 台显示器，连接多台显示器后自动生效。",
+                "Only 1 display connected. Takes effect automatically with multiple displays.",
+                lang
+            )
+        case .unsupportedOrientation:
+            return L10n.t(
+                "仅在 Dock 位于屏幕底部时生效（左/右侧 Dock 已由系统原生固定）。",
+                "Only applies when the Dock is at the bottom (left/right Docks are already pinned by macOS).",
+                lang
+            )
+        case .targetDisconnected(let name):
+            return L10n.t(
+                "目标显示器“\(name)”未连接，已暂停固定；重新连接后恢复。",
+                "Target display “\(name)” is disconnected. Pinning is paused until it reconnects.",
+                lang
+            )
+        case .active(let targetName, let otherName):
+            if let otherName {
+                return L10n.t(
+                    "Dock 当前位于“\(otherName)”，将光标移至“\(targetName)”底部即可移过去并固定。",
+                    "Dock is currently on “\(otherName)”. Move the pointer to the bottom of “\(targetName)” to move and pin it there.",
+                    lang
+                )
+            }
+            if moveWithOption {
+                return L10n.t(
+                    "已固定在“\(targetName)”。按住 ⌥ 将光标移至其他屏幕底部可切换固定位置。",
+                    "Pinned to “\(targetName)”. Hold ⌥ at another screen’s bottom to move and re-pin.",
+                    lang
+                )
+            }
+            return L10n.t(
+                "已固定在“\(targetName)”，其他屏幕底部不会误触切换 Dock。",
+                "Pinned to “\(targetName)”. Other screens’ bottom edges will not summon the Dock.",
+                lang
+            )
         }
     }
 

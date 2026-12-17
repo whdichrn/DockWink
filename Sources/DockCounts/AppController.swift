@@ -43,6 +43,9 @@ final class AppController: NSObject, ObservableObject {
             if oldValue.enabled != preferences.enabled
                 || oldValue.badgesEnabled != preferences.badgesEnabled
                 || oldValue.needsDockClick != preferences.needsDockClick
+                || oldValue.needsDockPin != preferences.needsDockPin
+                || oldValue.dockPinTarget != preferences.dockPinTarget
+                || oldValue.dockPinMoveWithOption != preferences.dockPinMoveWithOption
                 || oldValue.needsCmdTabEnhancer != preferences.needsCmdTabEnhancer
                 || oldValue.language != preferences.language {
                 refresh(force: true)
@@ -55,15 +58,48 @@ final class AppController: NSObject, ObservableObject {
     @Published var minimizeToApplication = false
     @Published private(set) var intercepting = false
     @Published private(set) var cmdTabReady = false
+    @Published private(set) var dockPinReady = false
+    @Published private(set) var connectedDisplays: [DockPinDisplay] = DockPinDisplay.current()
+    @Published private(set) var dockOrientation: DockOrientation = .bottom
+    @Published private(set) var currentDockDisplayID: CGDirectDisplayID?
+    var dockPinStatus: DockPinStatus {
+        guard preferences.needsDockPin else { return .disabled }
+        guard connectedDisplays.count >= 2 else { return .singleDisplay }
+        guard dockOrientation == .bottom else { return .unsupportedOrientation }
+        guard let target = DockPinDisplay.resolve(target: preferences.dockPinTarget, in: connectedDisplays) else {
+            let name: String
+            if case .display(let fp) = preferences.dockPinTarget {
+                name = fp.name
+            } else {
+                name = L10n.t("目标显示器", "Target Display", preferences.language)
+            }
+            return .targetDisconnected(name)
+        }
+        let otherName: String?
+        if let currentID = currentDockDisplayID,
+           currentID != target.id,
+           let currentDisplay = connectedDisplays.first(where: { $0.id == currentID }) {
+            otherName = currentDisplay.fingerprint.name
+        } else {
+            otherName = nil
+        }
+        return .active(targetName: target.fingerprint.name, dockOnOtherDisplayName: otherName)
+    }
     var hasInputError: Bool {
-        trusted && ((preferences.needsDockClick && !intercepting) || (preferences.needsCmdTabEnhancer && !cmdTabReady))
+        trusted && ((preferences.needsDockClick && !intercepting)
+            || (preferences.needsCmdTabEnhancer && !cmdTabReady)
+            || (dockPinStatus.shouldIntercept && !dockPinReady))
     }
     @Published private(set) var badgeWindowScopesAvailable = true
     @Published var message = "正在检查权限…"
 
     private let badges = BadgeController()
     private let clicks = ClickInterceptor()
+    private let dockPin = DockPinController()
     private let switchEnhancer = AppSwitchEnhancer()
+    private var screenObserver: NSObjectProtocol?
+    private var pendingDockPinTransfer: PendingDockPinTransfer?
+    private var transferPollTimer: Timer?
     private let geometryWorker = DispatchQueue(label: "DockWink.dockGeometry", qos: .userInteractive)
     private let inventoryWorker = DispatchQueue(label: "DockWink.windowInventory", qos: .userInitiated)
     private var timer: Timer?
@@ -132,11 +168,25 @@ final class AppController: NSObject, ObservableObject {
         switchEnhancer.onCmdTabActivated = { [weak self] app, spaceChanged in
             self?.handleCmdTabActivation(app, spaceChangedDuringSwitch: spaceChanged)
         }
+        dockPin.onOptionBypass = { [weak self] displayID in
+            self?.handleDockPinOptionBypass(displayID: displayID)
+        }
     }
 
     func start() {
         DiagnosticLog.shared.configure(enabled: preferences.diagnosticsEnabled)
         applyAppearanceMode()
+        if screenObserver == nil {
+            screenObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.connectedDisplays = DockPinDisplay.current()
+                self.refresh(force: true)
+            }
+        }
         events.onChange = { [weak self] in
             guard let self else { return }
             self.motion.wake(at: Date())
@@ -184,7 +234,7 @@ final class AppController: NSObject, ObservableObject {
             window.appearance = preferences.appAppearanceMode.nsAppearance
             window.contentView = hosting
             window.contentMinSize = NSSize(width: 520, height: 220)
-            window.contentMaxSize = NSSize(width: 520, height: 720)
+            window.contentMaxSize = NSSize(width: 520, height: 800)
             settingsWindow = window
             settingsHostingView = hosting
             resizeSettingsWindow(animated: false)
@@ -201,7 +251,7 @@ final class AppController: NSObject, ObservableObject {
     func resizeSettingsWindow(animated: Bool = true) {
         guard let window = settingsWindow, let hosting = settingsHostingView else { return }
         hosting.layoutSubtreeIfNeeded()
-        let fittedHeight = min(680, max(220, ceil(hosting.fittingSize.height)))
+        let fittedHeight = min(760, max(220, ceil(hosting.fittingSize.height)))
         let targetContentSize = NSSize(width: 520, height: fittedHeight)
         let currentFrame = window.frame
         let targetFrameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: targetContentSize)).size
@@ -245,11 +295,131 @@ final class AppController: NSObject, ObservableObject {
         generation += 1
         inventoryRevision += 1
         servicesActive = false
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+            self.screenObserver = nil
+        }
         events.stop()
         switchEnhancer.stop()
+        stopDockPinService()
         dismissWindowMenu()
         clicks.stop()
         badges.reset()
+    }
+
+    private func stopDockPinService() {
+        transferPollTimer?.invalidate()
+        transferPollTimer = nil
+        pendingDockPinTransfer = nil
+        dockPin.update(zones: [], moveWithOption: preferences.dockPinMoveWithOption)
+        dockPin.stop()
+        if dockPinReady { dockPinReady = false }
+    }
+
+    private func syncDockPinService(allowStart: Bool) {
+        let displays = connectedDisplays
+        let targetID = DockPinDisplay.resolve(target: preferences.dockPinTarget, in: displays)?.id
+        let zones: [DockPinGeometry.BlockedEdgeZone]
+        if dockPinStatus.shouldIntercept, let targetID {
+            zones = DockPinGeometry.blockedZones(
+                displays: displays,
+                targetID: targetID,
+                orientation: dockOrientation
+            )
+        } else {
+            zones = []
+        }
+
+        guard !zones.isEmpty else {
+            stopDockPinService()
+            return
+        }
+
+        dockPin.update(zones: zones, moveWithOption: preferences.dockPinMoveWithOption)
+        if !dockPinReady && allowStart {
+            dockPinReady = dockPin.start()
+        }
+    }
+
+    private func handleDockPinOptionBypass(displayID: CGDirectDisplayID) {
+        guard trusted, dockPinStatus.shouldIntercept, preferences.dockPinMoveWithOption else { return }
+        pendingDockPinTransfer = PendingDockPinTransfer(
+            displayID: displayID,
+            expiresAt: Date().addingTimeInterval(2.5)
+        )
+        DiagnosticLog.shared.record("dockPin.optionBypass display=\(displayID)")
+        if preferences.needsDock {
+            motion.wake(at: Date())
+            nextGeometryPoll = .distantPast
+            refresh()
+            return
+        }
+
+        if transferPollTimer == nil {
+            let pollTimer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+                self?.pollDockPinTransfer()
+            }
+            RunLoop.main.add(pollTimer, forMode: .common)
+            transferPollTimer = pollTimer
+        }
+        pollDockPinTransfer()
+    }
+
+    private func pollDockPinTransfer() {
+        guard let transfer = pendingDockPinTransfer else {
+            transferPollTimer?.invalidate()
+            transferPollTimer = nil
+            return
+        }
+        if Date() > transfer.expiresAt {
+            pendingDockPinTransfer = nil
+            transferPollTimer?.invalidate()
+            transferPollTimer = nil
+            return
+        }
+        let expectedDockPID = events.dockPID
+        let applications = self.applications
+        geometryWorker.async { [weak self] in
+            let snapshot = AX.dockSnapshot(
+                applicationsByURL: applications,
+                dockPID: expectedDockPID,
+                previous: nil,
+                refreshItems: false,
+                windowProvider: { _ in nil }
+            )
+            guard let snapshot else { return }
+            DispatchQueue.main.async {
+                self?.confirmPendingDockPinTransfer(dockFrame: snapshot.frame)
+            }
+        }
+    }
+
+    private func confirmPendingDockPinTransfer(dockFrame: CGRect) {
+        let displays = connectedDisplays
+        let dockDisplay = DockPinDisplay.display(containing: dockFrame, in: displays)
+        if currentDockDisplayID != dockDisplay?.id {
+            currentDockDisplayID = dockDisplay?.id
+        }
+        guard let transfer = pendingDockPinTransfer else { return }
+        let now = Date()
+        if now > transfer.expiresAt {
+            pendingDockPinTransfer = nil
+            transferPollTimer?.invalidate()
+            transferPollTimer = nil
+            return
+        }
+        guard transfer.matches(dockDisplayID: dockDisplay?.id, at: now), let dockDisplay else {
+            return
+        }
+        pendingDockPinTransfer = nil
+        transferPollTimer?.invalidate()
+        transferPollTimer = nil
+
+        let nextTarget: DockPinTarget = dockDisplay.isPrimary ? .primary : .display(dockDisplay.fingerprint)
+        if preferences.dockPinTarget != nextTarget {
+            preferences.dockPinTarget = nextTarget
+            DiagnosticLog.shared.record("dockPin.repinned display=\(dockDisplay.id) name=\(dockDisplay.fingerprint.name)")
+        }
     }
 
     func requestPermission() {
@@ -264,8 +434,12 @@ final class AppController: NSObject, ObservableObject {
         if checkPermissions {
             let access = AXIsProcessTrusted()
             let compact = dockDefaults?.bool(forKey: "minimize-to-application") ?? false
+            let orientation = DockOrientation.current(from: dockDefaults)
+            let displays = DockPinDisplay.current()
             if trusted != access { trusted = access }
             if minimizeToApplication != compact { minimizeToApplication = compact }
+            if dockOrientation != orientation { dockOrientation = orientation }
+            if connectedDisplays != displays { connectedDisplays = displays }
             login.refresh()
             nextPermissionPoll = now.addingTimeInterval(1)
         }
@@ -275,6 +449,7 @@ final class AppController: NSObject, ObservableObject {
             if menuOpen { dismissWindowMenu() }
             events.stop()
             switchEnhancer.stop()
+            stopDockPinService()
             deactivateDockTrackingIfNeeded()
             setMessage(
                 !preferences.enabled
@@ -291,7 +466,15 @@ final class AppController: NSObject, ObservableObject {
         let ready = !preferences.needsCmdTabEnhancer || switchEnhancer.start()
         if cmdTabReady != ready { cmdTabReady = ready }
         if !preferences.needsCmdTabEnhancer { switchEnhancer.stop() }
-        let serviceStatus = cmdTabReady ? running : L10n.t("无法监听 ⌘Tab，请重新启动", "Unable to monitor ⌘Tab. Please relaunch.", lang)
+        syncDockPinService(allowStart: checkPermissions || force)
+        let serviceStatus: String
+        if !cmdTabReady {
+            serviceStatus = L10n.t("无法监听 ⌘Tab，请重新启动", "Unable to monitor ⌘Tab. Please relaunch.", lang)
+        } else if dockPinStatus.shouldIntercept && !dockPinReady {
+            serviceStatus = L10n.t("无法锁定 Dock，请授权后重新启动", "Unable to pin Dock. Grant access and relaunch.", lang)
+        } else {
+            serviceStatus = running
+        }
 
         guard preferences.needsDock else {
             events.stop()
@@ -376,6 +559,7 @@ final class AppController: NSObject, ObservableObject {
                     var moving = false
                     if let snapshot {
                         self.lastSnapshot = snapshot
+                        self.confirmPendingDockPinTransfer(dockFrame: snapshot.frame)
                         if self.dockPID != snapshot.pid {
                             self.dockPID = snapshot.pid
                             self.badges.reset()

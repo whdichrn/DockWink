@@ -266,6 +266,9 @@ struct AppPreferences: Codable, Equatable {
     var triggerMode: WindowTriggerMode = .multipleWindows
     var minimizeActiveSingleWindow = true
     var secondClickRunsNativeAction = true
+    var dockPinEnabled = false
+    var dockPinTarget: DockPinTarget = .primary
+    var dockPinMoveWithOption = true
     var cmdTabEnabled = true
     var cmdTabRestoreMinimized = true
     var cmdTabMultiMinimizedBehavior: CmdTabMultiMinimizedBehavior = .showWindowMenu
@@ -283,6 +286,7 @@ struct AppPreferences: Codable, Equatable {
         case enabled, diagnosticsEnabled, badgesEnabled, badgeVisibility, badgeWindowScope
         case dockClickEnabled = "windowSelectionEnabled"
         case dockClickShowsWindowMenu, triggerMode, minimizeActiveSingleWindow
+        case dockPinEnabled, dockPinTarget, dockPinMoveWithOption
         case cmdTabEnabled
         case secondClickRunsNativeAction
         case cmdTabRestoreMinimized, cmdTabMultiMinimizedBehavior, cmdTabReopenEmptyApp, language, appearance
@@ -308,6 +312,9 @@ struct AppPreferences: Codable, Equatable {
         }
         minimizeActiveSingleWindow = try c.decodeIfPresent(Bool.self, forKey: .minimizeActiveSingleWindow) ?? minimizeActiveSingleWindow
         secondClickRunsNativeAction = try c.decodeIfPresent(Bool.self, forKey: .secondClickRunsNativeAction) ?? secondClickRunsNativeAction
+        dockPinEnabled = try c.decodeIfPresent(Bool.self, forKey: .dockPinEnabled) ?? false
+        dockPinTarget = (try? c.decodeIfPresent(DockPinTarget.self, forKey: .dockPinTarget)) ?? .primary
+        dockPinMoveWithOption = try c.decodeIfPresent(Bool.self, forKey: .dockPinMoveWithOption) ?? true
         cmdTabRestoreMinimized = try c.decodeIfPresent(Bool.self, forKey: .cmdTabRestoreMinimized) ?? cmdTabRestoreMinimized
         cmdTabMultiMinimizedBehavior = try c.decodeIfPresent(CmdTabMultiMinimizedBehavior.self, forKey: .cmdTabMultiMinimizedBehavior) ?? cmdTabMultiMinimizedBehavior
         cmdTabReopenEmptyApp = try c.decodeIfPresent(Bool.self, forKey: .cmdTabReopenEmptyApp) ?? cmdTabReopenEmptyApp
@@ -339,6 +346,9 @@ struct AppPreferences: Codable, Equatable {
         try c.encode(triggerMode, forKey: .triggerMode)
         try c.encode(minimizeActiveSingleWindow, forKey: .minimizeActiveSingleWindow)
         try c.encode(secondClickRunsNativeAction, forKey: .secondClickRunsNativeAction)
+        try c.encode(dockPinEnabled, forKey: .dockPinEnabled)
+        try c.encode(dockPinTarget, forKey: .dockPinTarget)
+        try c.encode(dockPinMoveWithOption, forKey: .dockPinMoveWithOption)
         try c.encode(cmdTabRestoreMinimized, forKey: .cmdTabRestoreMinimized)
         try c.encode(cmdTabMultiMinimizedBehavior, forKey: .cmdTabMultiMinimizedBehavior)
         try c.encode(cmdTabReopenEmptyApp, forKey: .cmdTabReopenEmptyApp)
@@ -351,8 +361,9 @@ struct AppPreferences: Codable, Equatable {
 
     var needsDockClick: Bool { enabled && dockClickEnabled && (dockClickShowsWindowMenu || minimizeActiveSingleWindow) }
     var needsDock: Bool { (enabled && badgesEnabled) || needsDockClick }
+    var needsDockPin: Bool { enabled && dockPinEnabled }
     var needsCmdTabEnhancer: Bool { enabled && cmdTabEnabled && (cmdTabRestoreMinimized || cmdTabReopenEmptyApp) }
-    var needsAnyService: Bool { needsDock || needsCmdTabEnhancer }
+    var needsAnyService: Bool { needsDock || needsCmdTabEnhancer || needsDockPin }
 
     func showsDockWindowMenu(total: Int) -> Bool {
         enabled && dockClickEnabled && dockClickShowsWindowMenu && (triggerMode == .anyWindow ? total > 0 : total > 1)
